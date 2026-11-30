@@ -45,4 +45,22 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 
 ## Proposals
 
-(none yet)
+- **xsd → xbrl21 (`crates/instance/src/validate.rs`):** the xsd branch adds a marked
+  `xsd-stream block` (`validate_fact_values`) that runs `dts.schemas.validate_simple` on every
+  non-nil item fact (declaration `default`/`fixed` used for empty content). Merge it, or better
+  replace it with one call per instance: `dts.schemas.validate_element(root, None)` on the
+  instance document element when `dts.schemas.element(root.name())` exists. That validates
+  contexts, units, facts (values *and* attributes), tuples and footnote links against the
+  schemas; tried on the xbrl21 suite it fixes 314-lax-validation V-03..V-05 with no new false
+  errors on valid instances.
+- **xsd → dts:** call `validate_element` on every linkbase document element and on
+  `link:linkbase` / `link:roleType` / `link:arcroleType` inside schema appinfo (catches many of
+  the 114/160/161/201/202/214 counterexamples). For that to be exact, schemas named only in
+  `xsi:schemaLocation` (e.g. 230-01's custom linkbase schema) must also be added to
+  `dts.schemas` (not to the DTS) before `compile()`.
+- **xsd (FYI, no signature changes):** `SchemaSet` has a new private `cache` field (memoized
+  compiled simple types, patterns and content models; reset by `add_schema`/`compile`, empty
+  on `clone`). New pub item `crossfoot_xsd::builtin_value(local, lexical, ctx)`. `compile()`
+  now reports unresolved type/element/attribute/group references (`xmlSchema:typeNotFound`,
+  `xmlSchema:refNotFound`) and registers chameleon-included components under the includer's
+  namespace; anonymous types of local elements/attributes are registered in `types`.

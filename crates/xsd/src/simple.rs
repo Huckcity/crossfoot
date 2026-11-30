@@ -503,9 +503,7 @@ pub(crate) fn builtin_parse(local: &str, v: &str, ctx: Option<Node<'_>>) -> Opti
         }
         "base64Binary" => V::B64(base64_decode(v)?),
         "anyURI" => {
-            if !uri_ok(v) {
-                return None;
-            }
+            // XSD 1.0 maps any string to a URI reference by escaping; like Arelle, accept all
             V::Uri(v.to_string())
         }
         "QName" | "NOTATION" => {
@@ -542,45 +540,6 @@ fn decimal_lexical(v: &str) -> Option<Decimal> {
         return None;
     }
     Decimal::parse(v)
-}
-
-/// anyURI: XSD 1.0 accepts nearly any string; reject what can never become a URI reference
-/// after escaping (malformed %-escapes, and more than one '#').
-fn uri_ok(v: &str) -> bool {
-    let b = v.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' {
-            if !(b.get(i + 1).is_some_and(|c| c.is_ascii_hexdigit())
-                && b.get(i + 2).is_some_and(|c| c.is_ascii_hexdigit()))
-            {
-                return false;
-            }
-            i += 3;
-            continue;
-        }
-        i += 1;
-    }
-    if v.matches('#').count() > 1 {
-        return false;
-    }
-    // a scheme, if present, must be well formed
-    if let Some(p) = v.find(':') {
-        let scheme = &v[..p];
-        let looks_scheme = !scheme.is_empty() && !scheme.contains(['/', '?', '#']);
-        if looks_scheme
-            && !(scheme.as_bytes()[0].is_ascii_alphabetic()
-                && scheme
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.')))
-        {
-            return false;
-        }
-        if looks_scheme && p == 0 {
-            return false;
-        }
-    }
-    true
 }
 
 fn length_of(v: &V) -> Option<usize> {

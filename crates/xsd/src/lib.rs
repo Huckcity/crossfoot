@@ -13,6 +13,9 @@ mod schema;
 mod simple;
 mod xsregex;
 
+#[cfg(test)]
+mod tests;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
