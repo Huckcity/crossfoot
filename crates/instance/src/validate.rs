@@ -28,5 +28,33 @@ pub fn validate(dts: &Dts, inst: &Instance) -> Vec<Diagnostic> {
             }
         }
     }
+    validate_fact_values(dts, inst, &mut out); // xsd-stream block, see below
     out
 }
+
+// ---- BEGIN xsd-stream block (added by the XSD workstream; xbrl21 owns this file) ----
+/// Schema-validate the lexical value of every non-nil item fact against its concept's type.
+fn validate_fact_values(dts: &Dts, inst: &Instance, out: &mut Vec<Diagnostic>) {
+    for f in &inst.facts {
+        if f.kind != FactKind::Item || f.is_nil {
+            continue;
+        }
+        let (Some(c), Some(fr)) = (dts.concept(&f.concept), f.node) else { continue };
+        let Some(ty) = &c.type_name else { continue };
+        let n = inst.node(fr);
+        if n.elements().next().is_some() {
+            continue; // fraction items and other element content
+        }
+        let mut text = n.string_value();
+        if text.is_empty() {
+            // an empty element takes the declaration's default/fixed value
+            if let Some(d) = dts.schemas.element(&f.concept).and_then(|d| d.default.as_ref().or(d.fixed.as_ref())) {
+                text = d.to_string();
+            }
+        }
+        if let Err(e) = dts.schemas.validate_simple(ty, &text, Some(n)) {
+            out.push(Diagnostic::error(&e.code, format!("fact {}: {}", f.concept, e.message)).at(n));
+        }
+    }
+}
+// ---- END xsd-stream block ----

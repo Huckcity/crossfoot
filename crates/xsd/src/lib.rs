@@ -5,9 +5,13 @@
 //! `SchemaSet`. The implementation behind them belongs to the XSD workstream.
 
 mod builtins;
+mod cache;
+mod content;
+mod datetime;
 mod decimal;
 mod schema;
 mod simple;
+mod xsregex;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -16,6 +20,9 @@ use crossfoot_xml::{Atom, Document, Node, NodeId, QName};
 
 pub use builtins::{builtin_base, is_builtin, XS};
 pub use decimal::Decimal;
+/// Validate a lexical value against a built-in `xs:` type by local name (whitespace and
+/// built-in facets applied); `None` when invalid.
+pub use simple::builtin_value;
 
 /// A schema validity or component-constraint error. `code` uses Arelle-style names
 /// (`xmlSchema:valueError`, `xmlSchema:syntax`, `xmlSchema:elementUnexpected`, ...).
@@ -30,7 +37,13 @@ pub struct XsdError {
 
 impl XsdError {
     pub fn new(code: &str, message: impl Into<String>) -> XsdError {
-        XsdError { code: code.into(), message: message.into(), uri: None, line: 0, col: 0 }
+        XsdError {
+            code: code.into(),
+            message: message.into(),
+            uri: None,
+            line: 0,
+            col: 0,
+        }
     }
     pub fn at(mut self, n: Node<'_>) -> XsdError {
         let (l, c) = n.line_col();
@@ -142,6 +155,8 @@ pub struct SchemaSet {
     pub attribute_groups: HashMap<QName, (usize, NodeId)>,
     /// target namespace → schema doc indexes
     pub namespaces: HashMap<Atom, Vec<usize>>,
+    /// Memoized compiled simple types, patterns and content models (reset on change).
+    pub(crate) cache: cache::Cache,
 }
 
 impl SchemaSet {
@@ -152,11 +167,13 @@ impl SchemaSet {
     /// Register the top-level components of a schema document. Returns component errors
     /// found while reading it (duplicates, malformed declarations).
     pub fn add_schema(&mut self, doc: Arc<Document>) -> Vec<XsdError> {
+        self.cache = cache::Cache::default();
         schema::add_schema(self, doc)
     }
 
     /// Resolve cross-references and check component constraints after all schemas are added.
     pub fn compile(&mut self) -> Vec<XsdError> {
+        self.cache = cache::Cache::default();
         schema::compile(self)
     }
 
@@ -217,13 +234,19 @@ impl SchemaSet {
     /// `el`, its substitution group head, the head's head, ...
     pub fn substitution_chain(&self, el: &QName) -> Vec<QName> {
         let mut out = vec![el.clone()];
-        let mut cur = self.elements.get(el).and_then(|e| e.substitution_group.clone());
+        let mut cur = self
+            .elements
+            .get(el)
+            .and_then(|e| e.substitution_group.clone());
         while let Some(h) = cur {
             if out.contains(&h) || out.len() > 64 {
                 break;
             }
             out.push(h.clone());
-            cur = self.elements.get(&h).and_then(|e| e.substitution_group.clone());
+            cur = self
+                .elements
+                .get(&h)
+                .and_then(|e| e.substitution_group.clone());
         }
         out
     }
@@ -234,7 +257,12 @@ impl SchemaSet {
 
     /// Validate a lexical value against a simple type (or the simple content of a complex
     /// type). `ctx` resolves QName prefixes. Returns the typed value.
-    pub fn validate_simple(&self, ty: &QName, lexical: &str, ctx: Option<Node<'_>>) -> Result<Value, XsdError> {
+    pub fn validate_simple(
+        &self,
+        ty: &QName,
+        lexical: &str,
+        ctx: Option<Node<'_>>,
+    ) -> Result<Value, XsdError> {
         simple::validate(self, ty, lexical, ctx)
     }
 
