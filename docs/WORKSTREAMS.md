@@ -47,6 +47,9 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 | rules | `crates/rules` | `conformance esef`, `conformance utr` | wave 2 | — |
 | oim / render / tagger | `crates/oim`, `crates/render`, `crates/tagger` | see CHARTER | wave 2–3 | — |
 | web app | `app/web`, `crates/wasm` | Playwright, screenshots | wave 2: browser validator built (`app/web/build.sh` → site `public/app/`), engine in a Web Worker, taxonomy via the site's `/tax/` mirror; report viewer, fact/facts/validation panels | CH filings: fact counts equal `crossfoot facts` (388/388, 129/129, 103/103); preview verified 30 Nov |
+| oim + render | `crates/oim`, `crates/render`, `bench/scripts/oim_*.py`, `bench/scripts/render_*.py` | `oim_compare.py`, `render_compare.py` vs Arelle (see below) | wave 2 done | OIM xBRL-JSON and xBRL-CSV: 216/216 CH filings fact-identical with Arelle (17,328/17,328 facts); round trip JSON→XML and CSV→XML 216/216 canonical-identical. Render: 216/216 filings, 1,776,500/1,776,500 presentation rows identical (100%) |
+| tagger | `crates/tagger` | see CHARTER | wave 3 | — |
+| web app | `app/web`, `crates/wasm` | Playwright, screenshots | wave 2 | — |
 
 ## Proposals
 
@@ -138,3 +141,18 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
   XBRL function registry), after which the table crate drops its local copies.
 - **table → cli:** `crossfoot table <entry> [--table <id or link role suffix>] [--out layout.xml]`
   printing `crossfoot_table::to_layout_xml(&render(..).0)`; HTML output is the next table step.
+- **oim + render → orchestrator: CLI wiring** (APIs in `crates/oim/src/lib.rs`, `crates/render/src/lib.rs`):
+  - `crossfoot convert FILE --to json [-o OUT]` → `crossfoot_oim::to_xbrl_json(&loaded.dts, &loaded.instances[0]) -> Result<String, OimError>`; write OUT (default `<stem>.json`).
+  - `crossfoot convert FILE --to csv [-o DIR]` → `crossfoot_oim::to_xbrl_csv(&dts, &inst) -> Result<Vec<(String, Vec<u8>)>, OimError>`; write each `(name, bytes)` into DIR (`<stem>-metadata.json`, `<stem>-facts.csv`, optional `<stem>-footnotes.csv`).
+  - `crossfoot convert FILE.json --to xml [-o OUT]` → `crossfoot_oim::from_xbrl_json(&text, None) -> Result<String /*xBRL-XML*/, OimError>` (or `from_xbrl_csv(&files, None)` for a `-metadata.json` + CSVs). Loading the result back: write it to a file and `Engine::load` it. A later engine entry point `Engine::load_oim(path)` could call this and then load the XML from memory (needs an in-memory entry in the resolver; not required now).
+  - `crossfoot render FILE [--format html|json] [--all] [-o OUT]` → `crossfoot_render::statements(&dts, &inst)` (or `statements_with(&dts, &inst, &RenderOptions::full())` for `--all`), then `to_html_titled(&sts, entity_name, subtitle)` / `to_json(&sts)`. For the browser app: `crossfoot_render::html::statement_html(&st, id)` + `html::STYLE`.
+  - OIM errors map to diagnostics with `code` = `OimError::code` (`oime:tuplesNotAllowed`, `oimce:unboundPrefix`, `xbrlje:invalidJSON`, ...).
+- **oim + render (FYI):** judge commands. Arelle side (one load per filing, writes `<base>.oim.json` via saveLoadableOIM and `<base>.pre.json` with the `--pre` walk): `arelle-venv/bin/python bench/scripts/oim_arelle.py OUT --list LIST`. Crossfoot side: `cargo run --release -p crossfoot-oim --example oim -- CFOUT --list LIST > CFOUT/run.log` and `cargo run --release -p crossfoot-render --example render -- RDOUT --list LIST [--html]`. Compare: `oim_compare.py OUT CFOUT [--csv]`, `render_compare.py OUT RDOUT`. Known Arelle defect handled in the judge: Arelle's saveLoadableOIM splits an entity identifier containing ':' (`http://x` → `//x`); the judge compares both sides after that split. Numeric values compare in the value space (Arelle writes `-0.0` for a signed zero).
+  Footnotes/links (not present in the CH corpus) checked on the 25 inline-suite files with
+  `ix:footnote`/`ix:relationship`: round trip 24/24 (one has tuples → `oime:tuplesNotAllowed`),
+  all PASS cases fact- and link-identical with Arelle except the two where Arelle's own load is
+  incomplete and one inline-serialization difference (below).
+- **oim → inline (FYI):** in escaped XHTML (`PASS-footnote-relative-uris-object-tag`), Arelle
+  resolves `<object archive>` per space-separated token and resolves `data` against the base
+  (not against `codebase`); Crossfoot's `escaped_content` percent-encodes the archive list as one
+  URI (`archive1.file%20archive2.file`) and leaves `data` relative when `codebase` is present.
