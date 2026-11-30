@@ -3,7 +3,9 @@ use std::io::Write;
 use std::path::Path;
 
 fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -12,7 +14,11 @@ fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
                 continue;
             }
             walk(&p, out);
-        } else if p.extension().map(|x| x == "xsd" || x == "xml").unwrap_or(false) {
+        } else if p
+            .extension()
+            .map(|x| x == "xsd" || x == "xml")
+            .unwrap_or(false)
+        {
             out.push(p);
         }
     }
@@ -28,9 +34,20 @@ fn main() {
     let mut f = std::fs::File::create(out).unwrap();
     writeln!(f, "pub static STANDARD: &[(&str, &[u8])] = &[").unwrap();
     for p in files {
-        let rel = p.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = p
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         let (scheme, rest) = rel.split_once('/').unwrap();
-        writeln!(f, "    (\"{}://{}\", include_bytes!(r\"{}\")),", scheme, rest, p.canonicalize().unwrap().display()).unwrap();
+        writeln!(
+            f,
+            "    (\"{}://{}\", include_bytes!(r\"{}\")),",
+            scheme,
+            rest,
+            p.canonicalize().unwrap().display()
+        )
+        .unwrap();
     }
     writeln!(f, "];").unwrap();
 }

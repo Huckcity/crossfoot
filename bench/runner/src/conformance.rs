@@ -100,7 +100,11 @@ struct Outcome {
 }
 
 fn local_of(code: &str) -> String {
-    code.rsplit(':').next().unwrap_or(code).trim().to_ascii_lowercase()
+    code.rsplit(':')
+        .next()
+        .unwrap_or(code)
+        .trim()
+        .to_ascii_lowercase()
 }
 
 fn lenient_parse(path: &Path) -> Option<xml::Document> {
@@ -127,7 +131,9 @@ fn el_local<'a>(n: Node<'a>, local: &'a str) -> impl Iterator<Item = Node<'a>> +
 
 /// Collect testcase file paths from an index (plain `testcases` or `documentation` style).
 fn testcase_files(index: &Path) -> Vec<PathBuf> {
-    let Some(doc) = lenient_parse(index) else { return vec![] };
+    let Some(doc) = lenient_parse(index) else {
+        return vec![];
+    };
     let dir = index.parent().unwrap().to_path_buf();
     let mut out = Vec::new();
     let root = doc.document_element().unwrap();
@@ -146,7 +152,10 @@ fn testcase_files(index: &Path) -> Vec<PathBuf> {
                 let p = base.join(u);
                 // nested indexes
                 if let Some(d) = lenient_parse(&p) {
-                    if d.document_element().map(|r| r.local() == "testcases" || r.local() == "documentation").unwrap_or(false) {
+                    if d.document_element()
+                        .map(|r| r.local() == "testcases" || r.local() == "documentation")
+                        .unwrap_or(false)
+                    {
                         out.extend(testcase_files(&p));
                         continue;
                     }
@@ -159,7 +168,9 @@ fn testcase_files(index: &Path) -> Vec<PathBuf> {
 }
 
 fn variations(tc: &Path) -> Vec<Variation> {
-    let Some(doc) = lenient_parse(tc) else { return vec![] };
+    let Some(doc) = lenient_parse(tc) else {
+        return vec![];
+    };
     let root = doc.document_element().unwrap();
     let dir = tc.parent().unwrap();
     let tcname = tc.to_string_lossy().to_string();
@@ -167,7 +178,10 @@ fn variations(tc: &Path) -> Vec<Variation> {
     for v in el_local(root, "variation") {
         let id = v.att("id").unwrap_or("").to_string();
         let name = v.att("name").unwrap_or("").to_string();
-        let description = el_local(v, "description").next().map(|d| d.string_value().trim().to_string()).unwrap_or_default();
+        let description = el_local(v, "description")
+            .next()
+            .map(|d| d.string_value().trim().to_string())
+            .unwrap_or_default();
         let mut entries = Vec::new();
         let mut all = Vec::new();
         if let Some(data) = el_local(v, "data").next() {
@@ -178,10 +192,16 @@ fn variations(tc: &Path) -> Vec<Variation> {
                 }
                 let p = crossfoot_core::resolve::path_to_uri(&dir.join(&f));
                 let kind = d.local();
-                if !matches!(kind, "instance" | "xsd" | "schema" | "linkbase" | "taxonomyPackage") {
+                if !matches!(
+                    kind,
+                    "instance" | "xsd" | "schema" | "linkbase" | "taxonomyPackage"
+                ) {
                     continue;
                 }
-                if d.att("readMeFirst").map(|x| x.trim() == "true").unwrap_or(false) {
+                if d.att("readMeFirst")
+                    .map(|x| x.trim() == "true")
+                    .unwrap_or(false)
+                {
                     entries.push(p.clone());
                 }
                 all.push((kind.to_string(), p));
@@ -189,8 +209,16 @@ fn variations(tc: &Path) -> Vec<Variation> {
         }
         if entries.is_empty() {
             // no readMeFirst: use instances, else schemas
-            let inst: Vec<String> = all.iter().filter(|(k, _)| k == "instance").map(|(_, p)| p.clone()).collect();
-            entries = if !inst.is_empty() { inst } else { all.iter().map(|(_, p)| p.clone()).collect() };
+            let inst: Vec<String> = all
+                .iter()
+                .filter(|(k, _)| k == "instance")
+                .map(|(_, p)| p.clone())
+                .collect();
+            entries = if !inst.is_empty() {
+                inst
+            } else {
+                all.iter().map(|(_, p)| p.clone()).collect()
+            };
         }
         let result = el_local(v, "result").next();
         let mut expected_valid = true;
@@ -213,7 +241,8 @@ fn variations(tc: &Path) -> Vec<Variation> {
                 let f = i.string_value().trim().to_string();
                 if !f.is_empty() {
                     let u = crossfoot_core::resolve::path_to_uri(&dir.join(f));
-                    expected_targets.push((i.att("target").map(|t| t.trim().to_string()), u.clone()));
+                    expected_targets
+                        .push((i.att("target").map(|t| t.trim().to_string()), u.clone()));
                     expected_instance = Some(u);
                 }
             }
@@ -221,13 +250,27 @@ fn variations(tc: &Path) -> Vec<Variation> {
                 expected_valid = true;
             }
         }
-        out.push(Variation { testcase: tcname.clone(), id, name, description, entries, expected_valid, expected_codes, expected_instance, expected_targets, result_xml });
+        out.push(Variation {
+            testcase: tcname.clone(),
+            id,
+            name,
+            description,
+            entries,
+            expected_valid,
+            expected_codes,
+            expected_instance,
+            expected_targets,
+            result_xml,
+        });
     }
     out
 }
 
 fn options(mode: &str) -> ValidateOptions {
-    let mut o = ValidateOptions { calc: Some(CalcMode::Xbrl21), ..Default::default() };
+    let mut o = ValidateOptions {
+        calc: Some(CalcMode::Xbrl21),
+        ..Default::default()
+    };
     match mode {
         "formula" => o.formula = true,
         "esef" => o.rules = vec!["esef".into()],
@@ -255,7 +298,9 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
                         .instances
                         .iter()
                         .filter(|i| match &i.source {
-                            crossfoot_core::InstanceSource::Inline { target: t, .. } => t.as_deref() == target.as_deref(),
+                            crossfoot_core::InstanceSource::Inline { target: t, .. } => {
+                                t.as_deref() == target.as_deref()
+                            }
                             _ => target.is_none(),
                         })
                         .flat_map(|i| crossfoot_core::canonical::dump(&loaded.dts, i))
@@ -264,14 +309,21 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
                     b.sort();
                     if a != b {
                         output_ok = false;
-                        note = format!("output facts differ for target {:?}: expected {} got {}", target, a.len(), b.len());
+                        note = format!(
+                            "output facts differ for target {:?}: expected {} got {}",
+                            target,
+                            a.len(),
+                            b.len()
+                        );
                         break;
                     }
                 }
             }
         }
         if mode == "formula" {
-            let dir = std::path::Path::new(&v.testcase).parent().unwrap_or(std::path::Path::new("."));
+            let dir = std::path::Path::new(&v.testcase)
+                .parent()
+                .unwrap_or(std::path::Path::new("."));
             if let Some((ok, n)) = formula_check::check(engine, &loaded, &v.result_xml, dir) {
                 if !ok {
                     output_ok = false;
@@ -280,7 +332,9 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
             }
         }
         if mode == "table" {
-            let dir = std::path::Path::new(&v.testcase).parent().unwrap_or(std::path::Path::new("."));
+            let dir = std::path::Path::new(&v.testcase)
+                .parent()
+                .unwrap_or(std::path::Path::new("."));
             let (extra, chk) = table_check::check(engine, &loaded, &v.result_xml, dir);
             diags.extend(extra);
             if let Some((false, n)) = chk {
@@ -293,7 +347,11 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
     let millis = t0.elapsed().as_millis();
     match res {
         Ok((diags, output_ok, note)) => {
-            let mut got: Vec<String> = diags.iter().filter(|d| d.is_error()).map(|d| d.code.to_string()).collect();
+            let mut got: Vec<String> = diags
+                .iter()
+                .filter(|d| d.is_error())
+                .map(|d| d.code.to_string())
+                .collect();
             got.sort();
             got.dedup();
             let has_err = !got.is_empty();
@@ -302,10 +360,17 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
                 let gl: Vec<String> = got.iter().map(|c| local_of(c)).collect();
                 v.expected_codes.iter().any(|e| gl.contains(&local_of(e)))
             };
-            let strict_ok = verdict_ok && code_ok && if v.expected_valid { output_ok } else { true };
+            let strict_ok =
+                verdict_ok && code_ok && if v.expected_valid { output_ok } else { true };
             let mut note = note;
             if !strict_ok && note.is_empty() {
-                note = diags.iter().filter(|d| d.is_error()).take(2).map(|d| d.to_string()).collect::<Vec<_>>().join(" | ");
+                note = diags
+                    .iter()
+                    .filter(|d| d.is_error())
+                    .take(2)
+                    .map(|d| d.to_string())
+                    .collect::<Vec<_>>()
+                    .join(" | ");
             }
             Outcome {
                 testcase: v.testcase.clone(),
@@ -321,7 +386,11 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
             }
         }
         Err(p) => {
-            let msg = p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+            let msg = p
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default();
             Outcome {
                 testcase: v.testcase.clone(),
                 id: v.id.clone(),
@@ -358,10 +427,16 @@ pub fn main_with(packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>) -> anyhow
         return Ok(());
     }
     let name = args.suite.clone().unwrap();
-    let suite = SUITES.iter().find(|s| s.name == name).ok_or_else(|| anyhow::anyhow!("unknown suite {}", name))?;
+    let suite = SUITES
+        .iter()
+        .find(|s| s.name == name)
+        .ok_or_else(|| anyhow::anyhow!("unknown suite {}", name))?;
     let index = args.root.join(suite.index);
     let t0 = Instant::now();
-    let mut vars: Vec<Variation> = testcase_files(&index).iter().flat_map(|t| variations(t)).collect();
+    let mut vars: Vec<Variation> = testcase_files(&index)
+        .iter()
+        .flat_map(|t| variations(t))
+        .collect();
     if let Some(f) = &args.filter {
         vars.retain(|v| v.testcase.contains(f.as_str()) || v.id.contains(f.as_str()));
     }
@@ -385,17 +460,31 @@ pub fn main_with(packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>) -> anyhow
         }
     }
     let engine = Arc::new(Engine::new(Arc::new(resolver)).with_rule_packs(packs));
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(args.threads).stack_size(64 << 20).build()?;
-    let outcomes: Vec<Outcome> = pool.install(|| vars.par_iter().map(|v| run_one(&engine, v, suite.mode)).collect());
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(args.threads)
+        .stack_size(64 << 20)
+        .build()?;
+    let outcomes: Vec<Outcome> = pool.install(|| {
+        vars.par_iter()
+            .map(|v| run_one(&engine, v, suite.mode))
+            .collect()
+    });
     let total = outcomes.len();
     let verdict_pass = outcomes.iter().filter(|o| o.verdict_ok).count();
     let strict_pass = outcomes.iter().filter(|o| o.strict_ok).count();
     let root_s = index.parent().unwrap().to_string_lossy().to_string();
     let mut by_area: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for o in &outcomes {
-        let rel = o.testcase.strip_prefix(&root_s).unwrap_or(&o.testcase).trim_start_matches('/');
+        let rel = o
+            .testcase
+            .strip_prefix(&root_s)
+            .unwrap_or(&o.testcase)
+            .trim_start_matches('/');
         let area = rel.split('/').take(2).collect::<Vec<_>>().join("/");
-        let area = area.rsplit_once('/').map(|(a, _)| a.to_string()).unwrap_or(area);
+        let area = area
+            .rsplit_once('/')
+            .map(|(a, _)| a.to_string())
+            .unwrap_or(area);
         let e = by_area.entry(area).or_default();
         e.0 += 1;
         if o.strict_ok {
@@ -432,7 +521,15 @@ pub fn main_with(packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>) -> anyhow
         secs
     );
     if let Some(p) = &args.json {
-        let r = Report { suite: name, total, verdict_pass, strict_pass, seconds: secs, by_area, outcomes };
+        let r = Report {
+            suite: name,
+            total,
+            verdict_pass,
+            strict_pass,
+            seconds: secs,
+            by_area,
+            outcomes,
+        };
         std::fs::write(p, serde_json::to_string_pretty(&r)?)?;
     }
     Ok(())

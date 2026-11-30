@@ -102,7 +102,10 @@ impl StdResolver {
         let mut tpx: Option<(String, Vec<u8>)> = None;
         for (name, buf) in entries {
             // '#' and '%' in member names would otherwise read as a fragment / escape
-            let path = name.replace('\\', "/").replace('%', "%25").replace('#', "%23");
+            let path = name
+                .replace('\\', "/")
+                .replace('%', "%25")
+                .replace('#', "%23");
             if path.ends_with("META-INF/catalog.xml") {
                 catalog = Some((path.clone(), buf.clone()));
             } else if path.ends_with("META-INF/taxonomyPackage.xml") {
@@ -372,12 +375,15 @@ pub fn read_zip_entries(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, ResolveE
     let mut out = Vec::new();
     if let Ok(mut zip) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) {
         for i in 0..zip.len() {
-            let mut f = zip.by_index(i).map_err(|e| ResolveError::Io(e.to_string()))?;
+            let mut f = zip
+                .by_index(i)
+                .map_err(|e| ResolveError::Io(e.to_string()))?;
             if f.is_dir() {
                 continue;
             }
             let mut buf = Vec::new();
-            f.read_to_end(&mut buf).map_err(|e| ResolveError::Io(e.to_string()))?;
+            f.read_to_end(&mut buf)
+                .map_err(|e| ResolveError::Io(e.to_string()))?;
             out.push((f.name().to_string(), buf));
         }
         if !out.is_empty() {
@@ -393,7 +399,8 @@ pub fn read_zip_entries(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, ResolveE
                 }
                 let name = f.name().to_string();
                 let mut buf = Vec::new();
-                f.read_to_end(&mut buf).map_err(|e| ResolveError::Io(e.to_string()))?;
+                f.read_to_end(&mut buf)
+                    .map_err(|e| ResolveError::Io(e.to_string()))?;
                 out.push((name, buf));
             }
             Ok(None) => break,

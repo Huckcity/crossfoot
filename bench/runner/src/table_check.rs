@@ -35,7 +35,9 @@ pub fn check(
         diags.extend(d);
         layouts
     };
-    let Some(exp_uri) = expected else { return (diags, None) };
+    let Some(exp_uri) = expected else {
+        return (diags, None);
+    };
     let xml_out = crossfoot_table::to_layout_xml(&layouts);
     if let Ok(dir) = std::env::var("CROSSFOOT_TABLE_DUMP") {
         let name = exp_uri.rsplit('/').next().unwrap_or("out.xml");
@@ -44,7 +46,15 @@ pub fn check(
     let out_uri = "file:///crossfoot-layout-output.xml";
     let got = match xml::parse_str(out_uri, &xml_out) {
         Ok(d) => d,
-        Err(e) => return (diags, Some((false, format!("layout output not well-formed: {}", e.message)))),
+        Err(e) => {
+            return (
+                diags,
+                Some((
+                    false,
+                    format!("layout output not well-formed: {}", e.message),
+                )),
+            )
+        }
     };
     let path = exp_uri.strip_prefix("file://").unwrap_or(&exp_uri);
     let want = match std::fs::read(path)
@@ -52,7 +62,12 @@ pub fn check(
         .and_then(|b| xml::parse(&exp_uri, &b, &Default::default()).ok())
     {
         Some(d) => d,
-        None => return (diags, Some((false, format!("cannot read expected layout {}", exp_uri)))),
+        None => {
+            return (
+                diags,
+                Some((false, format!("cannot read expected layout {}", exp_uri))),
+            )
+        }
     };
     let (Some(g), Some(w)) = (got.document_element(), want.document_element()) else {
         return (diags, Some((false, "empty layout document".into())));
@@ -106,7 +121,9 @@ fn layout_attrs(n: Node<'_>) -> Vec<(String, String)> {
             if k == "span" {
                 let s = val.trim_start_matches('+');
                 span = if !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()) {
-                    s.parse::<u64>().map(|n| n.to_string()).unwrap_or_else(|_| val.clone())
+                    s.parse::<u64>()
+                        .map(|n| n.to_string())
+                        .unwrap_or_else(|_| val.clone())
                 } else {
                     val.clone()
                 };
@@ -136,7 +153,8 @@ fn xml_ns() -> &'static str {
 fn layout_children(n: Node<'_>) -> Vec<Node<'_>> {
     let mut c: Vec<Node<'_>> = n.elements().collect();
     if n.is(TM, "table") {
-        let mut headers: Vec<Node<'_>> = c.iter().copied().filter(|e| e.is(TM, "headers")).collect();
+        let mut headers: Vec<Node<'_>> =
+            c.iter().copied().filter(|e| e.is(TM, "headers")).collect();
         headers.sort_by_key(|h| h.att("axis").unwrap_or("").to_string());
         let others: Vec<Node<'_>> = c.iter().copied().filter(|e| !e.is(TM, "headers")).collect();
         c = headers;
@@ -181,7 +199,11 @@ fn canonical_value(n: Node<'_>) -> String {
     } else if n.is(TM, "value") || n.is(XBRLI, "measure") {
         text = qname_or_text(n, &text);
     }
-    let mut attrs: Vec<(String, String)> = n.attributes().iter().map(|a| (a.name.clark(), a.value.to_string())).collect();
+    let mut attrs: Vec<(String, String)> = n
+        .attributes()
+        .iter()
+        .map(|a| (a.name.clark(), a.value.to_string()))
+        .collect();
     attrs.sort();
     let kids: Vec<String> = n.elements().map(canonical_value).collect();
     format!("<{} {:?} {:?} [{}]>", clark(n), attrs, text, kids.join(","))
@@ -192,7 +214,10 @@ fn canonical_constraint(c: Node<'_>) -> String {
         .first_element_named(TM, "aspect")
         .map(|a| qname_or_text(a, &a.child_text()))
         .unwrap_or_default();
-    let value = c.first_element_named(TM, "value").map(canonical_value).unwrap_or_else(|| "None".into());
+    let value = c
+        .first_element_named(TM, "value")
+        .map(canonical_value)
+        .unwrap_or_else(|| "None".into());
     format!("{} | {} | {}", aspect, c.att("tag").unwrap_or(""), value)
 }
 
@@ -203,19 +228,41 @@ fn fact_location(n: Node<'_>) -> String {
 
 fn compare(src: Node<'_>, cmp: Node<'_>) -> Result<(), String> {
     if src.name() != cmp.name() {
-        return Err(format!("expected element {} found {} at {}", cmp.local(), src.local(), path_of(src)));
+        return Err(format!(
+            "expected element {} found {} at {}",
+            cmp.local(),
+            src.local(),
+            path_of(src)
+        ));
     }
     let (sa, ca) = (layout_attrs(src), layout_attrs(cmp));
     if sa != ca {
-        return Err(format!("{} attributes expected {:?} found {:?} at {}", src.local(), ca, sa, path_of(src)));
+        return Err(format!(
+            "{} attributes expected {:?} found {:?} at {}",
+            src.local(),
+            ca,
+            sa,
+            path_of(src)
+        ));
     }
     if src.is(TM, "cell") {
-        let mut s: Vec<String> = src.elements_named(TM, "constraint").map(canonical_constraint).collect();
-        let mut c: Vec<String> = cmp.elements_named(TM, "constraint").map(canonical_constraint).collect();
+        let mut s: Vec<String> = src
+            .elements_named(TM, "constraint")
+            .map(canonical_constraint)
+            .collect();
+        let mut c: Vec<String> = cmp
+            .elements_named(TM, "constraint")
+            .map(canonical_constraint)
+            .collect();
         s.sort();
         c.sort();
         if s != c {
-            return Err(format!("constraints expected {:?} found {:?} at {}", c, s, path_of(src)));
+            return Err(format!(
+                "constraints expected {:?} found {:?} at {}",
+                c,
+                s,
+                path_of(src)
+            ));
         }
     }
     let (sc, cc) = (layout_children(src), layout_children(cmp));
@@ -223,10 +270,19 @@ fn compare(src: Node<'_>, cmp: Node<'_>) -> Result<(), String> {
         let (st, ct) = if src.is(TM, "fact") {
             (fact_location(src), fact_location(cmp))
         } else {
-            (src.child_text().trim().to_string(), cmp.child_text().trim().to_string())
+            (
+                src.child_text().trim().to_string(),
+                cmp.child_text().trim().to_string(),
+            )
         };
         if st != ct {
-            return Err(format!("{} text expected {:?} found {:?} at {}", src.local(), ct, st, path_of(src)));
+            return Err(format!(
+                "{} text expected {:?} found {:?} at {}",
+                src.local(),
+                ct,
+                st,
+                path_of(src)
+            ));
         }
     }
     if sc.len() != cc.len() {

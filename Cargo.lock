@@ -237,12 +237,9 @@ dependencies = [
  "crossfoot-formula",
  "crossfoot-inline",
  "crossfoot-instance",
- "crossfoot-oim",
- "crossfoot-render",
  "crossfoot-table",
  "rayon",
  "serde",
- "serde_json",
 ]
 
 [[package]]

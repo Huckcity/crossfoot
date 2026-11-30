@@ -28,7 +28,11 @@ impl Default for PageResolver {
     fn default() -> Self {
         let mut r = crossfoot_core::StdResolver::new();
         r.allow_files = false;
-        PageResolver { inner: RwLock::new(r), missing: Mutex::new(BTreeSet::new()), unavailable: RwLock::new(BTreeSet::new()) }
+        PageResolver {
+            inner: RwLock::new(r),
+            missing: Mutex::new(BTreeSet::new()),
+            unavailable: RwLock::new(BTreeSet::new()),
+        }
     }
 }
 
@@ -42,7 +46,13 @@ impl Resolver for PageResolver {
         if let Ok(b) = self.inner.read().unwrap().fetch(key) {
             return Ok(b);
         }
-        let alt = key.strip_prefix("https://").map(|r| format!("http://{}", r)).or_else(|| key.strip_prefix("http://").map(|r| format!("https://{}", r)));
+        let alt = key
+            .strip_prefix("https://")
+            .map(|r| format!("http://{}", r))
+            .or_else(|| {
+                key.strip_prefix("http://")
+                    .map(|r| format!("https://{}", r))
+            });
         if let Some(a) = &alt {
             if let Ok(b) = self.inner.read().unwrap().fetch(a) {
                 return Ok(b);
@@ -59,7 +69,11 @@ impl Resolver for PageResolver {
 }
 
 fn alt_eq(a: &str, b: &str) -> bool {
-    let strip = |s: &str| s.split_once("://").map(|(_, r)| r.to_string()).unwrap_or_default();
+    let strip = |s: &str| {
+        s.split_once("://")
+            .map(|(_, r)| r.to_string())
+            .unwrap_or_default()
+    };
     strip(a) == strip(b)
 }
 
@@ -137,19 +151,33 @@ impl Session {
 
     /// Add a document (the filing, or a fetched taxonomy file) under its absolute URI.
     pub fn add_document(&self, uri: &str, bytes: &[u8]) {
-        self.resolver.inner.read().unwrap().add_document(uri, bytes.to_vec());
+        self.resolver
+            .inner
+            .read()
+            .unwrap()
+            .add_document(uri, bytes.to_vec());
     }
 
     /// Mount a taxonomy package (zip); returns its entry points as JSON.
     pub fn add_package(&self, name: &str, bytes: &[u8]) -> Result<String, JsValue> {
-        let entries = self.resolver.inner.write().unwrap().add_taxonomy_package(name, bytes).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let entries = self
+            .resolver
+            .inner
+            .write()
+            .unwrap()
+            .add_taxonomy_package(name, bytes)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
         Ok(serde_json::to_string(&entries).unwrap())
     }
 
     /// Mark a URI the page could not fetch (the mirror refused it or the publisher has no such
     /// file); `run` then validates without it instead of listing it as missing.
     pub fn mark_unavailable(&self, uri: &str) {
-        self.resolver.unavailable.write().unwrap().insert(uri.to_string());
+        self.resolver
+            .unavailable
+            .write()
+            .unwrap()
+            .insert(uri.to_string());
     }
 
     /// Bytes of a document the page supplied, or of a file inside a supplied package
@@ -183,9 +211,30 @@ impl Session {
         self.engine.cache.forget_errors();
         let engine = &self.engine;
         let loaded = engine.load(&entries);
-        let missing: Vec<String> = self.resolver.missing.lock().unwrap().iter().filter(|u| u.starts_with("http")).cloned().collect();
+        let missing: Vec<String> = self
+            .resolver
+            .missing
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|u| u.starts_with("http"))
+            .cloned()
+            .collect();
         if !missing.is_empty() {
-            let out = RunOut { missing, kind: String::new(), facts: vec![], diagnostics: vec![], dts_documents: 0, concepts: 0, millis: now() - t0, documents: vec![], contexts: 0, units: 0, footnotes: 0, dts: vec![] };
+            let out = RunOut {
+                missing,
+                kind: String::new(),
+                facts: vec![],
+                diagnostics: vec![],
+                dts_documents: 0,
+                concepts: 0,
+                millis: now() - t0,
+                documents: vec![],
+                contexts: 0,
+                units: 0,
+                footnotes: 0,
+                dts: vec![],
+            };
             return serde_json::to_string(&out).unwrap();
         }
         let diags = engine.validate(&loaded, &ValidateOptions::default());
@@ -202,7 +251,10 @@ impl Session {
             footnotes += inst.footnotes.len();
             let mut doc_index: Vec<u32> = Vec::new();
             for d in &inst.docs {
-                let is_report = loaded.inline.is_none() || d.document_element().map(|r| r.local() == "html").unwrap_or(false);
+                let is_report = loaded.inline.is_none()
+                    || d.document_element()
+                        .map(|r| r.local() == "html")
+                        .unwrap_or(false);
                 let u = d.uri.to_string();
                 let i = match documents.iter().position(|x| *x == u) {
                     Some(i) => i,
@@ -219,7 +271,9 @@ impl Session {
             for (di, d) in inst.docs.iter().enumerate() {
                 let mut k = 0i64;
                 for n in d.elements() {
-                    if (n.ns() == crossfoot_core::ns::IX11 || n.ns() == crossfoot_core::ns::IX10) && matches!(n.local(), "nonFraction" | "nonNumeric" | "fraction") {
+                    if (n.ns() == crossfoot_core::ns::IX11 || n.ns() == crossfoot_core::ns::IX10)
+                        && matches!(n.local(), "nonFraction" | "nonNumeric" | "fraction")
+                    {
                         ords.insert((di as u32, n.id.0), k);
                         k += 1;
                     }
@@ -231,24 +285,42 @@ impl Session {
                 }
                 let c = dts.concept(&f.concept);
                 let ctx = inst.context_of(f);
-                let period = ctx.map(|c| crossfoot_core::canonical::period_key(&c.period)).unwrap_or_default();
+                let period = ctx
+                    .map(|c| crossfoot_core::canonical::period_key(&c.period))
+                    .unwrap_or_default();
                 let dims = ctx
                     .map(|c| {
                         c.dims
                             .iter()
                             .map(|d| match d {
-                                DimValue::Explicit { dimension, member, .. } => (label(dts, dimension), label(dts, member)),
-                                DimValue::Typed { dimension, canonical, .. } => (label(dts, dimension), canonical.clone()),
+                                DimValue::Explicit {
+                                    dimension, member, ..
+                                } => (label(dts, dimension), label(dts, member)),
+                                DimValue::Typed {
+                                    dimension,
+                                    canonical,
+                                    ..
+                                } => (label(dts, dimension), canonical.clone()),
                             })
                             .collect()
                     })
                     .unwrap_or_default();
-                let (doc, ord) = f.node.map(|fr| (*doc_index.get(fr.doc as usize).unwrap_or(&0), *ords.get(&(fr.doc, fr.node.0)).unwrap_or(&-1))).unwrap_or((0, -1));
+                let (doc, ord) = f
+                    .node
+                    .map(|fr| {
+                        (
+                            *doc_index.get(fr.doc as usize).unwrap_or(&0),
+                            *ords.get(&(fr.doc, fr.node.0)).unwrap_or(&-1),
+                        )
+                    })
+                    .unwrap_or((0, -1));
                 if let Some(fr) = f.node {
                     if let Some(d) = inst.docs.get(fr.doc as usize) {
                         let n = d.node(fr.node);
                         let (line, col) = n.line_col();
-                        at.entry((d.uri.to_string(), line, col)).or_default().push(facts.len());
+                        at.entry((d.uri.to_string(), line, col))
+                            .or_default()
+                            .push(facts.len());
                     }
                 }
                 facts.push(FactOut {
@@ -259,7 +331,11 @@ impl Session {
                     dims,
                     unit: inst.unit_of(f).map(unit_text).unwrap_or_default(),
                     value: f.value.clone().unwrap_or_default(),
-                    display: f.inline.as_ref().map(|i| i.display.trim().to_string()).unwrap_or_default(),
+                    display: f
+                        .inline
+                        .as_ref()
+                        .map(|i| i.display.trim().to_string())
+                        .unwrap_or_default(),
                     decimals: match f.decimals {
                         Some(crossfoot_core::Decimals::Inf) => "INF".into(),
                         Some(crossfoot_core::Decimals::N(n)) => n.to_string(),
@@ -291,14 +367,22 @@ impl Session {
             for &i in &hit {
                 facts[i].diags.push(di);
             }
-            let uri = d.location.as_ref().map(|l| l.uri.to_string()).unwrap_or_default();
+            let uri = d
+                .location
+                .as_ref()
+                .map(|l| l.uri.to_string())
+                .unwrap_or_default();
             diagnostics.push(DiagOut {
                 code: d.code.to_string(),
                 severity: format!("{:?}", d.severity).to_lowercase(),
                 message: d.message.clone(),
                 line: d.location.as_ref().map(|l| l.line).unwrap_or(0),
                 col: d.location.as_ref().map(|l| l.col).unwrap_or(0),
-                doc: documents.iter().position(|x| *x == uri).map(|i| i as i64).unwrap_or(-1),
+                doc: documents
+                    .iter()
+                    .position(|x| *x == uri)
+                    .map(|i| i as i64)
+                    .unwrap_or(-1),
                 uri,
                 facts: hit,
             });
@@ -328,7 +412,12 @@ impl Default for Session {
 }
 
 fn unit_text(u: &crossfoot_core::Unit) -> String {
-    let side = |v: &[crossfoot_core::QName]| v.iter().map(|q| q.local.to_string()).collect::<Vec<_>>().join("*");
+    let side = |v: &[crossfoot_core::QName]| {
+        v.iter()
+            .map(|q| q.local.to_string())
+            .collect::<Vec<_>>()
+            .join("*")
+    };
     if u.denominator.is_empty() {
         side(&u.numerator)
     } else {
@@ -338,7 +427,8 @@ fn unit_text(u: &crossfoot_core::Unit) -> String {
 
 fn label(dts: &crossfoot_core::Dts, q: &crossfoot_core::QName) -> String {
     let _ = Endpoint::Concept(q.clone());
-    dts.label(q, None, Some("en")).unwrap_or_else(|| q.local.to_string())
+    dts.label(q, None, Some("en"))
+        .unwrap_or_else(|| q.local.to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -353,5 +443,8 @@ fn now() -> f64 {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .unwrap_or(0.0)
 }

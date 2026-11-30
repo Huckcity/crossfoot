@@ -29,9 +29,16 @@ struct Args {
 fn main() -> anyhow::Result<()> {
     let a = Args::parse();
     std::fs::create_dir_all(&a.outdir)?;
-    let files: Vec<String> = std::fs::read_to_string(&a.list)?.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    let files: Vec<String> = std::fs::read_to_string(&a.list)?
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
     let engine = Arc::new(Engine::new(Arc::new(default_resolver(&a.cache))));
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(a.threads).stack_size(64 << 20).build()?;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(a.threads)
+        .stack_size(64 << 20)
+        .build()?;
     let t0 = Instant::now();
     let times: Vec<f64> = pool.install(|| {
         files

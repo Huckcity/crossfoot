@@ -333,7 +333,8 @@ pub fn main_with(
             require(&entitlements()?, crossfoot_licence::Feature::Tables)?;
             let entries: Vec<String> = files.iter().map(|f| path_or_uri(f)).collect();
             let loaded = engine.load(&entries);
-            let (layouts, diags) = crossfoot_table::render(&loaded.dts, loaded.instances.first(), table.as_deref());
+            let (layouts, diags) =
+                crossfoot_table::render(&loaded.dts, loaded.instances.first(), table.as_deref());
             for d in loaded.diags.iter().chain(diags.iter()) {
                 eprintln!("{}", d);
             }
@@ -359,21 +360,36 @@ pub fn main_with(
                     let text = std::fs::read_to_string(&file)?;
                     // the taxonomy named in documentInfo tells typed from explicit dimensions
                     let v: serde_json::Value = serde_json::from_str(&text)?;
-                    let tax: Vec<String> = v["documentInfo"]["taxonomy"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                    let tax: Vec<String> = v["documentInfo"]["taxonomy"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|x| x.as_str().map(String::from))
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     let dts_loaded = (!tax.is_empty()).then(|| engine.load(&tax));
-                    let xml = crossfoot_oim::from_xbrl_json(&text, dts_loaded.as_ref().map(|l| &l.dts)).map_err(|e| anyhow::anyhow!("[{}] {}", e.code, e.message))?;
+                    let xml =
+                        crossfoot_oim::from_xbrl_json(&text, dts_loaded.as_ref().map(|l| &l.dts))
+                            .map_err(|e| anyhow::anyhow!("[{}] {}", e.code, e.message))?;
                     write(xml, &out)?;
                 }
                 "json" | "csv" => {
                     let loaded = engine.load(&[path_or_uri(&file)]);
-                    let inst = loaded.instances.first().ok_or_else(|| anyhow::anyhow!("no instance in {}", file))?;
+                    let inst = loaded
+                        .instances
+                        .first()
+                        .ok_or_else(|| anyhow::anyhow!("no instance in {}", file))?;
                     if to == "json" {
-                        let j = crossfoot_oim::to_xbrl_json(&loaded.dts, inst).map_err(|e| anyhow::anyhow!("[{}] {}", e.code, e.message))?;
+                        let j = crossfoot_oim::to_xbrl_json(&loaded.dts, inst)
+                            .map_err(|e| anyhow::anyhow!("[{}] {}", e.code, e.message))?;
                         write(j, &out)?;
                     } else {
                         let dir = out.clone().unwrap_or_else(|| PathBuf::from("."));
                         std::fs::create_dir_all(&dir)?;
-                        for (name, bytes) in crossfoot_oim::to_xbrl_csv(&loaded.dts, inst).map_err(|e| anyhow::anyhow!("[{}] {}", e.code, e.message))? {
+                        for (name, bytes) in crossfoot_oim::to_xbrl_csv(&loaded.dts, inst)
+                            .map_err(|e| anyhow::anyhow!("[{}] {}", e.code, e.message))?
+                        {
                             std::fs::write(dir.join(&name), bytes)?;
                             eprintln!("wrote {}", dir.join(&name).display());
                         }
@@ -382,20 +398,35 @@ pub fn main_with(
                 other => anyhow::bail!("unknown target format '{}': use json, csv or xml", other),
             }
         }
-        Cmd::Render { file, format, all, out } => {
+        Cmd::Render {
+            file,
+            format,
+            all,
+            out,
+        } => {
             refresh_revocations();
             require(&entitlements()?, crossfoot_licence::Feature::Render)?;
             let loaded = engine.load(&[path_or_uri(&file)]);
-            let inst = loaded.instances.first().ok_or_else(|| anyhow::anyhow!("no instance in {}", file))?;
+            let inst = loaded
+                .instances
+                .first()
+                .ok_or_else(|| anyhow::anyhow!("no instance in {}", file))?;
             let sts = if all {
-                crossfoot_render::statements_with(&loaded.dts, inst, &crossfoot_render::RenderOptions::full())
+                crossfoot_render::statements_with(
+                    &loaded.dts,
+                    inst,
+                    &crossfoot_render::RenderOptions::full(),
+                )
             } else {
                 crossfoot_render::statements(&loaded.dts, inst)
             };
             let text = if format == "json" {
                 crossfoot_render::to_json(&sts)
             } else {
-                let name = std::path::Path::new(&file).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let name = std::path::Path::new(&file)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
                 crossfoot_render::to_html_titled(&sts, "Financial statements", &name)
             };
             match out {

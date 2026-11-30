@@ -192,7 +192,10 @@ impl Engine {
             let reports = package_reports(&added);
             if !reports.is_empty() {
                 docs.extend(reports);
-            } else if added.iter().any(|u| u.ends_with("META-INF/reportPackage.json")) {
+            } else if added
+                .iter()
+                .any(|u| u.ends_with("META-INF/reportPackage.json"))
+            {
                 diags.push(Diagnostic::error(
                     "rpe:missingReportsDirectory",
                     format!("{} has no reports directory", e),
@@ -205,7 +208,9 @@ impl Engine {
                     .filter(|u| {
                         let l = u.to_ascii_lowercase();
                         !l.contains("/meta-inf/")
-                            && [".html", ".xhtml", ".htm", ".xbrl"].iter().any(|x| l.ends_with(x))
+                            && [".html", ".xhtml", ".htm", ".xbrl"]
+                                .iter()
+                                .any(|x| l.ends_with(x))
                     })
                     .cloned()
                     .collect();
@@ -251,7 +256,11 @@ impl Engine {
         let mut refs: Vec<String> = Vec::new();
         for d in docs {
             let one = self.load_plain(std::slice::from_ref(d));
-            diags.extend(one.diags.into_iter().filter(|x| &*x.code != "xbrl.4.6:undeclaredElement"));
+            diags.extend(
+                one.diags
+                    .into_iter()
+                    .filter(|x| &*x.code != "xbrl.4.6:undeclaredElement"),
+            );
             for inst in &one.instances {
                 for r in inst.schema_refs.iter().chain(inst.linkbase_refs.iter()) {
                     if !refs.contains(&r.to_string()) {
@@ -264,16 +273,23 @@ impl Engine {
                 sets.push(s);
             }
         }
-        let (dts, d2) = crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &Default::default());
+        let (dts, d2) =
+            crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &Default::default());
         for d in d2 {
-            if !diags.iter().any(|x| x.code == d.code && x.message == d.message) {
+            if !diags
+                .iter()
+                .any(|x| x.code == d.code && x.message == d.message)
+            {
                 diags.push(d);
             }
         }
         let inline = if sets.is_empty() {
             None
         } else {
-            let mut all = crossfoot_inline::InlineSet { instances: Vec::new(), diags: Vec::new() };
+            let mut all = crossfoot_inline::InlineSet {
+                instances: Vec::new(),
+                diags: Vec::new(),
+            };
             for s in sets {
                 all.instances.extend(s.instances);
                 all.diags.extend(s.diags);
