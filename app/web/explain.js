@@ -1,0 +1,65 @@
+// Plain-English notes for the diagnostic codes a filer meets most often. Exact codes first, then families.
+const EXACT = {
+  'xbrl.5.2.5.2:calcInconsistency': 'A total in the report does not equal the sum of its parts as the taxonomy\'s calculation relationships define them, after rounding each figure to its stated decimals. Check the figures in the message: either a component is missing or mistyped, or the total is.',
+  'calc11e:inconsistentCalculationUsingRounding': 'Calculation 1.1: a total does not equal the sum of its components once each value is rounded to its decimals. One of the figures, or the tagging of one of them, is wrong.',
+  'calc11e:inconsistentCalculationUsingTruncation': 'Calculation 1.1 (truncation mode): a total does not equal the sum of its components once each value is truncated to its decimals.',
+  'calc11e:disallowedDuplicateFactsUsingTruncation': 'The same figure is tagged twice with different values, so the calculation cannot be checked.',
+  'xbrl.4.6.1:itemContextRef': 'A fact refers to a context id that the report does not define.',
+  'xbrl.4.6.2:numericUnit': 'A numeric fact has no unit (or refers to a unit the report does not define). Every monetary or numeric figure needs one, such as GBP or shares.',
+  'xbrl.4.9:tupleMixedContent': 'A tuple contains text as well as facts. Tuples may only contain facts.',
+  'xbrl.5.1.1.2:itemBalance': 'A concept\'s debit/credit balance is declared on a concept type that is not monetary.',
+  'xbrl.4.2:schemaRefMissing': 'The report does not point at a taxonomy schema, so none of its facts can be checked against a taxonomy.',
+  'xbrl.5.2.6.2.2:essenceAliasUnitsInconsistency': 'Two concepts declared as aliases carry facts with different units in the same context.',
+  'xbrl.5.2.6.2.4:requiresElementInconsistency': 'The taxonomy says a fact for one concept requires a fact for another, and the report has the first without the second.',
+  IOerror: 'A document the report depends on could not be read. When it is a taxonomy file, the publisher did not serve it to the taxonomy mirror; check the address in the message, or open the report with its taxonomy package (.zip) as well.',
+  'xmlSchema:valueError': 'A fact\'s value does not fit the data type of its concept: for example text in a number, a date in the wrong form, or a value outside the allowed list.',
+  'xmlSchema:elementUnexpected': 'An element appears where the schema does not allow it, or in the wrong order.',
+  'xmlSchema:elementUndeclared': 'The report uses an element that is not declared in any schema it loads, usually a concept missing from the taxonomy or a mistyped name.',
+  'xmlSchema:nilNonNillableElement': 'A fact is marked as nil (no value) but its concept does not allow nil.',
+  'xmlSchema:abstractElement': 'An abstract concept (a heading in the taxonomy, not a reportable item) has been tagged as a fact.',
+  'xmlSchema:duplicateId': 'Two elements share the same id attribute. Ids must be unique in a document.',
+  'xbrldie:PrimaryItemDimensionallyInvalidError': 'A fact uses a combination of dimensions (axis and member) that the taxonomy\'s hypercubes do not allow for that concept.',
+  'xbrldie:ExplicitMemberNotExplicitDimensionError': 'A context names a dimension that is not an explicit dimension in the taxonomy.',
+  'xbrldie:ExplicitMemberUndefinedQNameError': 'A context uses a dimension member that the taxonomy does not define.',
+  'xbrldie:DefaultValueUsedInInstanceError': 'A context states a dimension\'s default member explicitly. The default must be left out.',
+  'xbrldie:RepeatedDimensionInInstanceError': 'A context names the same dimension twice.',
+  'xbrldie:TypedMemberNotTypedDimensionError': 'A typed member is given for a dimension that is not typed.',
+  'xbrldie:IllegalTypedDimensionContentError': 'The value of a typed dimension does not match its declared type.',
+  'ix11.10.1.2:UnknownContext': 'An Inline XBRL fact refers to a context id that is not defined in the ix:resources section.',
+  'ix11.10.1.2:UnknownUnit': 'An Inline XBRL fact refers to a unit id that is not defined in the ix:resources section.',
+  'ix11.10.1.2:FormatUndefined': 'A fact uses a number or date format (ixt transform) that the transformation registry does not define.',
+  'ix11.10.1.2:InvalidDataType': 'An ix:nonFraction fact is tagged with a concept that is not numeric.',
+  'ix11.10.1.2:NonFractionNonNumericConcept': 'An ix:nonFraction fact is tagged with a concept that is not numeric.',
+  'ix11.10.1.2:FormatAbsentNegativeNumber': 'A figure shown as negative has no format, so its sign cannot be read.',
+  'ix11.10.1.2:PrecisionAndDecimalsAbsent': 'A numeric fact has neither decimals nor precision.',
+  'ix11.10.1.2:PrecisionAndDecimalsPresent': 'A numeric fact has both decimals and precision; only one is allowed.',
+  'ix11.3.2:DuplicateId': 'Two elements in the Inline XBRL document set share an id.',
+  'ix11.4.1.2:DanglingContinuation': 'A fact\'s continuedAt attribute points at a continuation that does not exist.',
+  'ix11.4.1.2:UnreferencedContinuation': 'An ix:continuation is not referenced by any fact.',
+  'ix11.8.1.3:HeaderAbsent': 'The document has no ix:header, so it carries no contexts, units or references.',
+  'ix11.12.1.2:ReferencesAbsent': 'The ix:references section is missing: the report does not name its taxonomy.',
+  'ix11.14.1.2:ResourcesAbsent': 'The ix:resources section (contexts and units) is missing.',
+  'ixt:num-dot-decimal': 'A displayed number cannot be read with its declared format (for example a comma used as the decimal separator).',
+};
+
+const FAMILIES = [
+  [/^xmlSchema:|^xbrl\.core\.xml\.SchemaValidationError/, 'XML Schema validity: a document does not follow the structure or data types its schemas declare.'],
+  [/^xbrldie:/, 'Dimensions in the report: a context\'s axes and members do not agree with the taxonomy\'s dimensional rules.'],
+  [/^xbrldte:/, 'Dimensions in the taxonomy: the taxonomy\'s own dimensional relationships break the Dimensions 1.0 rules. This is a taxonomy problem, not a tagging one, unless the report brings its own extension.'],
+  [/^ix11\.|^ix\./, 'Inline XBRL structure: the tagged HTML breaks a rule of the Inline XBRL 1.1 specification.'],
+  [/^ixt|^ixte/, 'Transformation: a displayed value could not be converted with its declared format.'],
+  [/^calc11e:/, 'Calculation 1.1: totals and their components do not agree.'],
+  [/^xbrl\.5\.2\.5/, 'Calculation linkbase: a summation relationship is inconsistent or badly formed.'],
+  [/^xbrl\.4\./, 'XBRL 2.1 instance rules: a context, unit or fact breaks the XBRL 2.1 specification.'],
+  [/^xbrl\.[35]\./, 'XBRL 2.1 taxonomy rules: a schema or linkbase in the DTS breaks the XBRL 2.1 specification.'],
+  [/^xbrlgene:/, 'Generic links: a generic linkbase in the DTS is badly formed.'],
+  [/^rpe:/, 'Report package: the zip does not follow the Report Package 1.0 layout (a single top folder with META-INF and reports).'],
+  [/^tpe:/, 'Taxonomy package: the zip does not follow the Taxonomy Packages 1.0 layout.'],
+  [/^utre:/, 'Units registry: a unit does not agree with the XBRL Units Registry.'],
+];
+
+export function explain(code) {
+  if (EXACT[code]) return EXACT[code];
+  for (const [re, text] of FAMILIES) if (re.test(code)) return text;
+  return '';
+}

@@ -45,7 +45,7 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 | table | `crates/table` | `conformance table` | wave 2 | baseline 72.80% |
 | rules | `crates/rules` | `conformance esef`, `conformance utr` | wave 2 | — |
 | oim / render / tagger | `crates/oim`, `crates/render`, `crates/tagger` | see CHARTER | wave 2–3 | — |
-| web app | `app/web`, `crates/wasm` | Playwright, screenshots | wave 2 | — |
+| web app | `app/web`, `crates/wasm` | Playwright, screenshots | wave 2: browser validator built (`app/web/build.sh` → site `public/app/`), engine in a Web Worker, taxonomy via the site's `/tax/` mirror; report viewer, fact/facts/validation panels | CH filings: fact counts equal `crossfoot facts` (388/388, 129/129, 103/103); preview verified 30 Nov |
 
 ## Proposals
 
