@@ -23,7 +23,11 @@ pub const XFI: &str = "http://www.xbrl.org/2008/function/instance";
 
 pub fn xq(q: &QName) -> XQ {
     XQ::new(
-        if q.prefix.is_empty() { None } else { Some(&q.prefix) },
+        if q.prefix.is_empty() {
+            None
+        } else {
+            Some(&q.prefix)
+        },
         if q.ns.is_empty() { None } else { Some(&q.ns) },
         &q.local,
     )
@@ -54,8 +58,11 @@ pub fn build_tree(doc: &cx::Document) -> (Rc<xt::Document>, Vec<u32>) {
 fn copy(b: &mut TreeBuilder, n: cx::Node<'_>, map: &mut Vec<u32>) {
     match n.kind() {
         NodeKind::Element => {
-            let decls: Vec<(Rc<str>, Rc<str>)> =
-                n.ns_decls().iter().map(|(p, u)| (Rc::from(&**p), Rc::from(&**u))).collect();
+            let decls: Vec<(Rc<str>, Rc<str>)> = n
+                .ns_decls()
+                .iter()
+                .map(|(p, u)| (Rc::from(&**p), Rc::from(&**u)))
+                .collect();
             let idx = b.start_element(xq(n.name()), decls);
             map[n.id.0 as usize] = idx;
             for a in n.attributes() {
@@ -130,14 +137,18 @@ const F_PERIOD_INSTANT: usize = 4;
 const F_LINK_ROLES: usize = 5;
 
 fn node_children(n: &xt::NodeRef) -> Vec<xt::NodeRef> {
-    n.children().filter(|c| c.kind() == xt::NodeKind::Element).collect()
+    n.children()
+        .filter(|c| c.kind() == xt::NodeKind::Element)
+        .collect()
 }
 
 fn period_node(n: &xt::NodeRef) -> Option<xt::NodeRef> {
     if n.name().map(|q| &*q.local == "period").unwrap_or(false) {
         return Some(n.clone());
     }
-    node_children(n).into_iter().find(|c| c.name().map(|q| &*q.local == "period").unwrap_or(false))
+    node_children(n)
+        .into_iter()
+        .find(|c| c.name().map(|q| &*q.local == "period").unwrap_or(false))
 }
 
 fn date_item(text: &str, end: bool) -> XResult<Seq> {
@@ -156,9 +167,16 @@ fn date_item(text: &str, end: bool) -> XResult<Seq> {
 impl Extension for Xfi {
     fn call(&self, _ctx: &mut Ctx, idx: usize, args: Vec<Seq>) -> XResult<Seq> {
         if idx == F_LINK_ROLES {
-            let ar = args.first().and_then(|a| single_atomic(a)).map(|a| a.to_string_owned()).unwrap_or_default();
+            let ar = args
+                .first()
+                .and_then(single_atomic)
+                .map(|a| a.to_string_owned())
+                .unwrap_or_default();
             let v = self.link_roles.get(&ar).cloned().unwrap_or_default();
-            return Ok(v.into_iter().map(|r| Item::Atomic(Atomic::AnyURI(Rc::from(r.as_str())))).collect());
+            return Ok(v
+                .into_iter()
+                .map(|r| Item::Atomic(Atomic::AnyURI(Rc::from(r.as_str()))))
+                .collect());
         }
         let n = match args.first().and_then(|a| a.first()) {
             Some(Item::Node(n)) => n.clone(),
@@ -168,7 +186,11 @@ impl Extension for Xfi {
             F_PERIOD_START | F_PERIOD_END | F_PERIOD_INSTANT => {
                 let p = period_node(&n).ok_or_else(|| XError::new("XPTY0004", "no period"))?;
                 let kids = node_children(&p);
-                let find = |l: &str| kids.iter().find(|c| c.name().map(|q| &*q.local == l).unwrap_or(false)).cloned();
+                let find = |l: &str| {
+                    kids.iter()
+                        .find(|c| c.name().map(|q| &*q.local == l).unwrap_or(false))
+                        .cloned()
+                };
                 if idx == F_PERIOD_START {
                     if let Some(s) = find("startDate") {
                         return date_item(&s.string_value(), false);
@@ -185,13 +207,19 @@ impl Extension for Xfi {
                 let id = if n.name().map(|q| &*q.local == "identifier").unwrap_or(false) {
                     Some(n.clone())
                 } else {
-                    n.descendants().find(|c| c.name().map(|q| &*q.local == "identifier").unwrap_or(false))
+                    n.descendants()
+                        .find(|c| c.name().map(|q| &*q.local == "identifier").unwrap_or(false))
                 };
                 let id = id.ok_or_else(|| XError::new("XPTY0004", "no identifier"))?;
                 if idx == F_IDENTIFIER_VALUE {
-                    Ok(vec![Item::Atomic(Atomic::Untyped(Rc::from(id.string_value().trim())))])
+                    Ok(vec![Item::Atomic(Atomic::Untyped(Rc::from(
+                        id.string_value().trim(),
+                    )))])
                 } else {
-                    let s = id.attribute("", "scheme").map(|a| a.string_value()).unwrap_or_default();
+                    let s = id
+                        .attribute("", "scheme")
+                        .map(|a| a.string_value())
+                        .unwrap_or_default();
                     Ok(vec![Item::Atomic(Atomic::AnyURI(Rc::from(s.trim())))])
                 }
             }
@@ -220,11 +248,22 @@ impl Env {
             }
         }
         // link roles stay in document order
-        Env { dyn_env: Rc::new(DynEnv::new()), inst: inst.and_then(InstTree::new), params: HashMap::new(), link_roles: Rc::new(lr) }
+        Env {
+            dyn_env: Rc::new(DynEnv::new()),
+            inst: inst.and_then(InstTree::new),
+            params: HashMap::new(),
+            link_roles: Rc::new(lr),
+        }
     }
 
     /// Evaluate `expr` with namespaces from `node`, extra variables and a context item.
-    pub fn eval(&self, node: cx::Node<'_>, expr: &str, vars: &[(QName, Rc<Seq>)], context: Option<Item>) -> XResult<Seq> {
+    pub fn eval(
+        &self,
+        node: cx::Node<'_>,
+        expr: &str,
+        vars: &[(QName, Rc<Seq>)],
+        context: Option<Item>,
+    ) -> XResult<Seq> {
         let mut sc = StaticContext::default();
         for (p, u) in node.in_scope_namespaces() {
             if p.is_empty() {
@@ -232,8 +271,12 @@ impl Env {
             }
             sc.namespaces.insert(p.to_string(), u.to_string());
         }
-        sc.namespaces.entry("xfi".into()).or_insert_with(|| XFI.into());
-        sc.namespaces.entry("xbrli".into()).or_insert_with(|| crossfoot_core::ns::XBRLI.into());
+        sc.namespaces
+            .entry("xfi".into())
+            .or_insert_with(|| XFI.into());
+        sc.namespaces
+            .entry("xbrli".into())
+            .or_insert_with(|| crossfoot_core::ns::XBRLI.into());
         sc.base_uri = Some(node.base_uri());
         let mut globals: HashMap<XQ, usize> = HashMap::new();
         let mut slots: Vec<GlobalSlot> = Vec::new();
@@ -263,7 +306,9 @@ impl Env {
         sc.user_fns = Rc::new(fns);
         let xp = XPath::compile(expr.trim(), &sc)?;
         let mut ctx = Ctx::new(self.dyn_env.clone());
-        ctx.ext = Some(Rc::new(Xfi { link_roles: self.link_roles.clone() }));
+        ctx.ext = Some(Rc::new(Xfi {
+            link_roles: self.link_roles.clone(),
+        }));
         ctx.globals = slots;
         xp.evaluate(&mut ctx, context)
     }
@@ -273,7 +318,11 @@ impl Env {
 pub fn err_code(e: &XError) -> String {
     let p = e.code.prefix.as_deref().unwrap_or("");
     let ns = e.code.ns_str();
-    let prefix = if ns == crossfoot_xpath::error::ERR_NS || p == "err" || p.is_empty() { "err" } else { p };
+    let prefix = if ns == crossfoot_xpath::error::ERR_NS || p == "err" || p.is_empty() {
+        "err"
+    } else {
+        p
+    };
     format!("{}:{}", prefix, e.code.local)
 }
 
@@ -314,5 +363,30 @@ pub fn ebv(s: &Seq) -> bool {
             _ => true,
         },
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evaluates_with_parameters() {
+        let doc = crossfoot_core::xml::parse_str("p.xml", "<p xmlns:r='urn:r'/>").unwrap();
+        let n = doc.document_element().unwrap();
+        let mut env = Env {
+            dyn_env: Rc::new(DynEnv::new()),
+            inst: None,
+            params: HashMap::new(),
+            link_roles: Rc::new(HashMap::new()),
+        };
+        env.params
+            .insert("{}p".into(), Rc::new(vec![Item::int(20)]));
+        let v = env.eval(n, "$p + 1", &[], None).unwrap();
+        assert_eq!(single_atomic(&v).unwrap().to_string_owned(), "21");
+        let q = env.eval(n, "QName('urn:r', 'm1')", &[], None).unwrap();
+        assert!(matches!(single_atomic(&q), Some(Atomic::QName(_))));
+        // no context item: path expressions fail
+        assert!(env.eval(n, "//x", &[], None).is_err());
     }
 }

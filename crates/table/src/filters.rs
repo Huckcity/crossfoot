@@ -45,14 +45,20 @@ fn qnames(r: &Renderer<'_>, n: Node<'_>, wrapper: &str, ns: &str) -> Vec<QName> 
 }
 
 /// The context sub-element of a fact as an XPath item.
-fn ctx_item(r: &Renderer<'_>, f: &FactInfo, local: &str) -> Option<crossfoot_xpath::xdm::item::Item> {
+fn ctx_item(
+    r: &Renderer<'_>,
+    f: &FactInfo,
+    local: &str,
+) -> Option<crossfoot_xpath::xdm::item::Item> {
     let inst = r.inst?;
     let fact = inst.fact(f.id);
     let c = inst.context_of(fact)?;
     let cn = inst.node(c.node?);
     let target = match local {
         "period" => cn.first_element_named(XBRLI, "period")?,
-        "identifier" => cn.first_element_named(XBRLI, "entity")?.first_element_named(XBRLI, "identifier")?,
+        "identifier" => cn
+            .first_element_named(XBRLI, "entity")?
+            .first_element_named(XBRLI, "identifier")?,
         _ => cn,
     };
     let tree = r.env.inst.as_ref()?;
@@ -63,7 +69,9 @@ fn ctx_item(r: &Renderer<'_>, f: &FactInfo, local: &str) -> Option<crossfoot_xpa
 }
 
 fn test(r: &Renderer<'_>, n: Node<'_>, item: Option<crossfoot_xpath::xdm::item::Item>) -> bool {
-    let Some(expr) = n.att("test") else { return true };
+    let Some(expr) = n.att("test") else {
+        return true;
+    };
     let Some(item) = item else { return false };
     match r.env.eval(n, expr, &[], Some(item)) {
         Ok(s) => xp::ebv(&s),
@@ -71,7 +79,11 @@ fn test(r: &Renderer<'_>, n: Node<'_>, item: Option<crossfoot_xpath::xdm::item::
     }
 }
 
-fn date_attr(r: &Renderer<'_>, n: Node<'_>, end: bool) -> Option<crossfoot_core::datetime::XDateTime> {
+fn date_attr(
+    r: &Renderer<'_>,
+    n: Node<'_>,
+    end: bool,
+) -> Option<crossfoot_core::datetime::XDateTime> {
     let d = n.att("date")?;
     let s = r.env.eval(n, d, &[], None).ok()?;
     let a = xp::single_atomic(&s)?;
@@ -89,7 +101,8 @@ pub fn matches(r: &Renderer<'_>, filter: ResourceId, f: &FactInfo) -> bool {
             let pt = r.dts.concept(&f.concept).and_then(|c| c.period_type);
             matches!(
                 (want, pt),
-                ("instant", Some(crossfoot_core::PeriodType::Instant)) | ("duration", Some(crossfoot_core::PeriodType::Duration))
+                ("instant", Some(crossfoot_core::PeriodType::Instant))
+                    | ("duration", Some(crossfoot_core::PeriodType::Duration))
             )
         }
         (CF, "conceptBalance") => {
@@ -106,17 +119,25 @@ pub fn matches(r: &Renderer<'_>, filter: ResourceId, f: &FactInfo) -> bool {
         (PF, "forever") => matches!(f.period, Some(crossfoot_core::Period::Forever)),
         (PF, "periodStart") | (PF, "periodEnd") | (PF, "periodInstant") => {
             let end = local != "periodStart";
-            let Some(want) = date_attr(r, n, end) else { return false };
+            let Some(want) = date_attr(r, n, end) else {
+                return false;
+            };
             match (&f.period, local) {
-                (Some(crossfoot_core::Period::Duration { start, .. }), "periodStart") => start.secs == want.secs,
-                (Some(crossfoot_core::Period::Duration { end, .. }), "periodEnd") => end.secs == want.secs,
+                (Some(crossfoot_core::Period::Duration { start, .. }), "periodStart") => {
+                    start.secs == want.secs
+                }
+                (Some(crossfoot_core::Period::Duration { end, .. }), "periodEnd") => {
+                    end.secs == want.secs
+                }
                 (Some(crossfoot_core::Period::Instant(i)), "periodInstant") => i.secs == want.secs,
                 _ => false,
             }
         }
         (EF, "identifier") => test(r, n, ctx_item(r, f, "identifier")),
         (EF, "specificScheme") | (EF, "specificIdentifier") => {
-            let Some((scheme, id)) = &f.entity else { return false };
+            let Some((scheme, id)) = &f.entity else {
+                return false;
+            };
             let ev = |att: &str| -> Option<String> {
                 let e = n.att(att)?;
                 let s = r.env.eval(n, e, &[], None).ok()?;
@@ -151,14 +172,27 @@ pub fn matches(r: &Renderer<'_>, filter: ResourceId, f: &FactInfo) -> bool {
         }
         (DF, "explicitDimension") => {
             let dims = qnames(r, n, "dimension", DF);
-            let Some(dim) = dims.first() else { return false };
-            let is_explicit = r.dts.concept(dim).map(|c| c.kind == crossfoot_core::ConceptKind::Dimension && c.typed_domain.is_none()).unwrap_or(false);
+            let Some(dim) = dims.first() else {
+                return false;
+            };
+            let is_explicit = r
+                .dts
+                .concept(dim)
+                .map(|c| {
+                    c.kind == crossfoot_core::ConceptKind::Dimension && c.typed_domain.is_none()
+                })
+                .unwrap_or(false);
             if !is_explicit {
-                r.late.borrow_mut().push(crossfoot_core::Diagnostic::error("xfie:invalidExplicitDimensionQName", format!("{} is not an explicit dimension", dim)));
+                r.late.borrow_mut().push(crossfoot_core::Diagnostic::error(
+                    "xfie:invalidExplicitDimensionQName",
+                    format!("{} is not an explicit dimension", dim),
+                ));
                 return false;
             }
             let got = f.value(&crate::aspects::Aspect::Dim(dim.clone()), &r.defaults);
-            let AVal::QName(member) = got else { return false };
+            let AVal::QName(member) = got else {
+                return false;
+            };
             let members: Vec<Node<'_>> = n.elements_named(DF, "member").collect();
             if members.is_empty() {
                 return true;
@@ -184,8 +218,12 @@ pub fn matches(r: &Renderer<'_>, filter: ResourceId, f: &FactInfo) -> bool {
                         _ => {}
                     }
                 }
-                let axis = m.first_element_named(DF, "axis").map(|a| a.string_value().trim().to_string());
-                let linkrole = m.first_element_named(DF, "linkrole").map(|a| a.string_value().trim().to_string());
+                let axis = m
+                    .first_element_named(DF, "axis")
+                    .map(|a| a.string_value().trim().to_string());
+                let linkrole = m
+                    .first_element_named(DF, "linkrole")
+                    .map(|a| a.string_value().trim().to_string());
                 for q in &qs {
                     match axis.as_deref() {
                         None => {
@@ -197,7 +235,8 @@ pub fn matches(r: &Renderer<'_>, filter: ResourceId, f: &FactInfo) -> bool {
                             if (ax.ends_with("-or-self")) && *q == member {
                                 return true;
                             }
-                            if descends(r, q, &member, linkrole.as_deref(), ax.starts_with("child")) {
+                            if descends(r, q, &member, linkrole.as_deref(), ax.starts_with("child"))
+                            {
                                 return true;
                             }
                         }
@@ -208,10 +247,21 @@ pub fn matches(r: &Renderer<'_>, filter: ResourceId, f: &FactInfo) -> bool {
         }
         (DF, "typedDimension") => {
             let dims = qnames(r, n, "dimension", DF);
-            let Some(dim) = dims.first() else { return false };
-            let is_typed = r.dts.concept(dim).map(|c| c.kind == crossfoot_core::ConceptKind::Dimension && c.typed_domain.is_some()).unwrap_or(false);
+            let Some(dim) = dims.first() else {
+                return false;
+            };
+            let is_typed = r
+                .dts
+                .concept(dim)
+                .map(|c| {
+                    c.kind == crossfoot_core::ConceptKind::Dimension && c.typed_domain.is_some()
+                })
+                .unwrap_or(false);
             if !is_typed {
-                r.late.borrow_mut().push(crossfoot_core::Diagnostic::error("xfie:invalidTypedDimensionQName", format!("{} is not a typed dimension", dim)));
+                r.late.borrow_mut().push(crossfoot_core::Diagnostic::error(
+                    "xfie:invalidTypedDimensionQName",
+                    format!("{} is not a typed dimension", dim),
+                ));
                 return false;
             }
             if !f.dims.contains_key(dim) {
@@ -225,7 +275,10 @@ pub fn matches(r: &Renderer<'_>, filter: ResourceId, f: &FactInfo) -> bool {
                 let fact = inst.fact(f.id);
                 let c = inst.context_of(fact)?;
                 for d in &c.dims {
-                    if let crossfoot_core::DimValue::Typed { dimension, value, .. } = d {
+                    if let crossfoot_core::DimValue::Typed {
+                        dimension, value, ..
+                    } = d
+                    {
                         if dimension == dim && value.doc == 0 {
                             return r.env.inst.as_ref()?.item(value.node);
                         }
@@ -239,9 +292,16 @@ pub fn matches(r: &Renderer<'_>, filter: ResourceId, f: &FactInfo) -> bool {
         (BF, "andFilter") | (BF, "orFilter") => {
             let is_and = local == "andFilter";
             let mut any = false;
-            for id in crate::defn::out_rels(r.dts, filter, "http://xbrl.org/arcrole/2008/boolean-filter") {
-                let Some(to) = crate::defn::res_of(&r.dts.rel(id).to) else { continue };
-                let compl = matches!(r.dts.arc_node(id).att("complement").map(|s| s.trim()), Some("true") | Some("1"));
+            for id in
+                crate::defn::out_rels(r.dts, filter, "http://xbrl.org/arcrole/2008/boolean-filter")
+            {
+                let Some(to) = crate::defn::res_of(&r.dts.rel(id).to) else {
+                    continue;
+                };
+                let compl = matches!(
+                    r.dts.arc_node(id).att("complement").map(|s| s.trim()),
+                    Some("true") | Some("1")
+                );
                 let m = matches(r, to, f) != compl;
                 if is_and && !m {
                     return false;
@@ -254,7 +314,13 @@ pub fn matches(r: &Renderer<'_>, filter: ResourceId, f: &FactInfo) -> bool {
     }
 }
 
-fn descends(r: &Renderer<'_>, from: &QName, target: &QName, linkrole: Option<&str>, child_only: bool) -> bool {
+fn descends(
+    r: &Renderer<'_>,
+    from: &QName,
+    target: &QName,
+    linkrole: Option<&str>,
+    child_only: bool,
+) -> bool {
     let mut stack = vec![(from.clone(), 0usize)];
     let mut seen = 0;
     while let Some((q, d)) = stack.pop() {
@@ -263,7 +329,10 @@ fn descends(r: &Renderer<'_>, from: &QName, target: &QName, linkrole: Option<&st
             return false;
         }
         let ep = crossfoot_core::Endpoint::Concept(q.clone());
-        for (_, rel) in r.dts.from_rels(&ep, crossfoot_core::arcrole::DOMAIN_MEMBER, linkrole) {
+        for (_, rel) in r
+            .dts
+            .from_rels(&ep, crossfoot_core::arcrole::DOMAIN_MEMBER, linkrole)
+        {
             if let crossfoot_core::Endpoint::Concept(t) = &rel.to {
                 if t == target {
                     return true;
@@ -274,7 +343,10 @@ fn descends(r: &Renderer<'_>, from: &QName, target: &QName, linkrole: Option<&st
             }
         }
         if d == 0 {
-            for (_, rel) in r.dts.from_rels(&ep, crossfoot_core::arcrole::DIMENSION_DOMAIN, linkrole) {
+            for (_, rel) in
+                r.dts
+                    .from_rels(&ep, crossfoot_core::arcrole::DIMENSION_DOMAIN, linkrole)
+            {
                 if let crossfoot_core::Endpoint::Concept(t) = &rel.to {
                     if t == target {
                         return true;

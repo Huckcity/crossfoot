@@ -42,7 +42,7 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 | xsd | `crates/xsd` (implementation) | `conformance xsd` (10,085 XSTS value/facet variations) | wave 1 | baseline 53.90% |
 | dimensions | `crates/dimensions` | `conformance dimensions` | wave 1 | baseline 52.45% |
 | inline | `crates/inline` | `conformance inline` + corpus compare | wave 1 | baseline 22.67% |
-| table | `crates/table` | `conformance table` | wave 2 | baseline 72.80% |
+| table | `crates/table`, `bench/runner/src/table_check.rs` | `conformance table` | wave 2 done (rule/relationship/aspect nodes, filters, parameters, z-axis, tag selectors, static `xbrlte:*`) | 100.00% strict (364/364, honest: layout models compared Arelle-style; honest baseline 0.82%) |
 | rules | `crates/rules` | `conformance esef`, `conformance utr` | wave 2 | — |
 | oim / render / tagger | `crates/oim`, `crates/render`, `crates/tagger` | see CHARTER | wave 2–3 | — |
 | web app | `app/web`, `crates/wasm` | Playwright, screenshots | wave 2 | — |
@@ -113,3 +113,27 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
   runner to read them into `Variation` and an engine entry point that forwards them, e.g.
   `ValidateOptions { formula_parameters: Vec<(String /*Clark name*/, String /*datatype Clark*/, String /*value*/)>, .. }`
   passed to `crossfoot_formula::run` via `FormulaOptions::parameters`. Five variations are blocked on it.
+- **table → engine: run the table linkbase checks.** Add `ValidateOptions.table: bool` and, in
+  `Engine::validate`, when set: `diags.extend(crossfoot_table::validate_linkbases(&loaded.dts))`
+  and, when that has no errors, `diags.extend(crossfoot_table::render(&loaded.dts,
+  loaded.instances.first(), None).1)` (resolution-time `xbrlte:*`/`xfie:*` errors). Then
+  `conformance.rs` `options("table")` sets `o.table = true` and the table branch in `run_one`
+  only compares layouts (it no longer needs to merge diagnostics).
+- **table → orchestrator (applied in the table worktree, please ratify):** `bench/runner/Cargo.toml`
+  gains `crossfoot-table.workspace = true`; `conformance.rs` gains `mod table_check;`, `let mut
+  diags`, and a `mode == "table"` branch that merges `table_check::check`'s diagnostics into
+  `diags` (needed until the engine wiring above, otherwise the 95 error variations cannot pass)
+  and sets `output_ok`/`note` from the layout comparison. Set `CROSSFOOT_TABLE_DUMP=<dir>` to write
+  each produced layout model next to its expected file name for debugging.
+- **table → formula: expose filter and XPath evaluation.** `crates/table` carries a local subset of
+  the formula filters (concept name/period type/balance, period test/start/end/instant/forever,
+  entity identifier/scheme, unit single/general measures, explicit/typed dimension, boolean,
+  aspect cover) and `xfi:` functions (`period-start/end/instant`, `identifier-value/scheme`,
+  `linkbase-link-roles`). Proposed public API in `crossfoot_formula`:
+  `pub fn filter_matches(dts: &Dts, inst: &Instance, filter: ResourceId, fact: FactId,
+  params: &[(String, Vec<String>)]) -> Result<bool, Diagnostic>` and
+  `pub fn eval_xpath(dts: &Dts, inst: Option<&Instance>, node: Node<'_>, expr: &str,
+  vars: &[(QName, String)], context: Option<FactId>) -> Result<Vec<String>, Diagnostic>` (full
+  XBRL function registry), after which the table crate drops its local copies.
+- **table → cli:** `crossfoot table <entry> [--table <id or link role suffix>] [--out layout.xml]`
+  printing `crossfoot_table::to_layout_xml(&render(..).0)`; HTML output is the next table step.

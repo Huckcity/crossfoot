@@ -67,10 +67,18 @@ impl AVal {
         match self {
             AVal::QName(q) => ConstraintValue::QName(q.clone()),
             AVal::Period(Period::Instant(i)) => ConstraintValue::Instant(date_text(i)),
-            AVal::Period(Period::Duration { start, end }) => ConstraintValue::Duration(date_text(start), date_text(end)),
+            AVal::Period(Period::Duration { start, end }) => {
+                ConstraintValue::Duration(date_text(start), date_text(end))
+            }
             AVal::Period(Period::Forever) => ConstraintValue::Forever,
-            AVal::Entity(s, v) => ConstraintValue::Identifier { scheme: s.clone(), value: v.clone() },
-            AVal::Unit(n, d) => ConstraintValue::Unit { numerator: n.clone(), denominator: d.clone() },
+            AVal::Entity(s, v) => ConstraintValue::Identifier {
+                scheme: s.clone(),
+                value: v.clone(),
+            },
+            AVal::Unit(n, d) => ConstraintValue::Unit {
+                numerator: n.clone(),
+                denominator: d.clone(),
+            },
             AVal::Typed(_, x) => ConstraintValue::Xml(x.clone()),
             AVal::Absent => ConstraintValue::Empty,
             AVal::Occ(_, x) => ConstraintValue::Xml(x.clone()),
@@ -115,9 +123,21 @@ impl FactInfo {
     pub fn value(&self, a: &Aspect, defaults: &BTreeMap<QName, QName>) -> AVal {
         match a {
             Aspect::Concept => AVal::QName(self.concept.clone()),
-            Aspect::Period => self.period.clone().map(AVal::Period).unwrap_or(AVal::Absent),
-            Aspect::Entity => self.entity.clone().map(|(s, v)| AVal::Entity(s, v)).unwrap_or(AVal::Absent),
-            Aspect::Unit => self.unit.clone().map(|(n, d)| AVal::Unit(n, d)).unwrap_or(AVal::Absent),
+            Aspect::Period => self
+                .period
+                .clone()
+                .map(AVal::Period)
+                .unwrap_or(AVal::Absent),
+            Aspect::Entity => self
+                .entity
+                .clone()
+                .map(|(s, v)| AVal::Entity(s, v))
+                .unwrap_or(AVal::Absent),
+            Aspect::Unit => self
+                .unit
+                .clone()
+                .map(|(n, d)| AVal::Unit(n, d))
+                .unwrap_or(AVal::Absent),
             Aspect::Segment => AVal::Occ(self.segment.clone(), String::new()),
             Aspect::Scenario => AVal::Occ(self.scenario.clone(), String::new()),
             Aspect::Dim(d) => match self.dims.get(d) {
@@ -144,12 +164,23 @@ fn element_pointer(n: Node<'_>) -> String {
     parts.push(1);
     parts.pop();
     parts.reverse();
-    format!("element(/{})", parts.iter().map(|p| p.to_string()).collect::<Vec<_>>().join("/"))
+    format!(
+        "element(/{})",
+        parts
+            .iter()
+            .map(|p| p.to_string())
+            .collect::<Vec<_>>()
+            .join("/")
+    )
 }
 
 fn non_xdt(n: Option<Node<'_>>) -> String {
     let Some(n) = n else { return String::new() };
-    let mut v: Vec<String> = n.elements().filter(|e| &*e.name().ns != crossfoot_core::ns::XBRLDI).map(elem_key).collect();
+    let mut v: Vec<String> = n
+        .elements()
+        .filter(|e| &*e.name().ns != crossfoot_core::ns::XBRLDI)
+        .map(elem_key)
+        .collect();
     v.sort();
     v.join(",")
 }
@@ -163,10 +194,14 @@ pub fn index_facts(dts: &Dts, inst: &Instance) -> Vec<FactInfo> {
         if let Some(c) = ctx {
             for d in &c.dims {
                 match d {
-                    DimValue::Explicit { dimension, member, .. } => {
+                    DimValue::Explicit {
+                        dimension, member, ..
+                    } => {
                         dims.insert(dimension.clone(), AVal::QName(member.clone()));
                     }
-                    DimValue::Typed { dimension, value, .. } => {
+                    DimValue::Typed {
+                        dimension, value, ..
+                    } => {
                         let n = inst.node(*value);
                         let (key, xml) = match n.elements().next() {
                             Some(c) => (elem_key(c), c.to_xml()),
@@ -184,7 +219,10 @@ pub fn index_facts(dts: &Dts, inst: &Instance) -> Vec<FactInfo> {
             d.sort();
             (n, d)
         });
-        let doc_uri = f.node.map(|fr| inst.docs[fr.doc as usize].uri.to_string()).unwrap_or_else(|| inst.uri.to_string());
+        let doc_uri = f
+            .node
+            .map(|fr| inst.docs[fr.doc as usize].uri.to_string())
+            .unwrap_or_else(|| inst.uri.to_string());
         let frag = match (&f.id, f.node) {
             (Some(id), _) => id.to_string(),
             (None, Some(fr)) => element_pointer(inst.node(fr)),
@@ -210,7 +248,9 @@ pub fn index_facts(dts: &Dts, inst: &Instance) -> Vec<FactInfo> {
 pub fn dimension_defaults(dts: &Dts) -> BTreeMap<QName, QName> {
     let mut m = BTreeMap::new();
     for (_, r) in dts.relationships(crossfoot_core::arcrole::DIMENSION_DEFAULT, None) {
-        if let (crossfoot_core::Endpoint::Concept(d), crossfoot_core::Endpoint::Concept(mem)) = (&r.from, &r.to) {
+        if let (crossfoot_core::Endpoint::Concept(d), crossfoot_core::Endpoint::Concept(mem)) =
+            (&r.from, &r.to)
+        {
             m.insert(d.clone(), mem.clone());
         }
     }

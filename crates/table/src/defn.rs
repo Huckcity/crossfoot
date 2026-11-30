@@ -82,8 +82,16 @@ pub fn res_of(e: &Endpoint) -> Option<ResourceId> {
 /// Outgoing effective relationships of a resource with an arcrole, sorted by order.
 pub fn out_rels(dts: &Dts, from: ResourceId, arcrole: &str) -> Vec<crossfoot_core::RelId> {
     let ep = Endpoint::Resource(from);
-    let mut v: Vec<_> = dts.from_rels(&ep, arcrole, None).map(|(id, _)| id).collect();
-    v.sort_by(|a, b| dts.rel(*a).order.partial_cmp(&dts.rel(*b).order).unwrap_or(std::cmp::Ordering::Equal));
+    let mut v: Vec<_> = dts
+        .from_rels(&ep, arcrole, None)
+        .map(|(id, _)| id)
+        .collect();
+    v.sort_by(|a, b| {
+        dts.rel(*a)
+            .order
+            .partial_cmp(&dts.rel(*b).order)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     v
 }
 
@@ -92,7 +100,12 @@ fn bool_att(n: Node<'_>, name: &str) -> bool {
 }
 
 pub fn build(dts: &Dts) -> Model {
-    let mut m = Model { tables: Vec::new(), breakdowns: HashMap::new(), nodes: HashMap::new(), aspect_filters: HashMap::new() };
+    let mut m = Model {
+        tables: Vec::new(),
+        breakdowns: HashMap::new(),
+        nodes: HashMap::new(),
+        aspect_filters: HashMap::new(),
+    };
     for (i, r) in dts.resources.iter().enumerate() {
         if &*r.element.ns != TABLE_NS {
             continue;
@@ -112,14 +125,19 @@ pub fn build(dts: &Dts) -> Model {
                 };
                 for id in out_rels(dts, rid, AR_TABLE_BREAKDOWN) {
                     let rel = dts.rel(id);
-                    let axis = dts.arc_node(id).att("axis").and_then(Axis::parse).unwrap_or(Axis::X);
+                    let axis = dts
+                        .arc_node(id)
+                        .att("axis")
+                        .and_then(Axis::parse)
+                        .unwrap_or(Axis::X);
                     if let Some(to) = res_of(&rel.to) {
                         t.breakdowns.push((axis, to));
                     }
                 }
                 for id in out_rels(dts, rid, AR_TABLE_FILTER) {
                     if let Some(to) = res_of(&dts.rel(id).to) {
-                        t.filters.push((to, bool_att(dts.arc_node(id), "complement")));
+                        t.filters
+                            .push((to, bool_att(dts.arc_node(id), "complement")));
                     }
                 }
                 for id in out_rels(dts, rid, AR_TABLE_PARAMETER) {
@@ -133,9 +151,18 @@ pub fn build(dts: &Dts) -> Model {
                 m.tables.push(t);
             }
             "breakdown" => {
-                let children =
-                    out_rels(dts, rid, AR_BREAKDOWN_TREE).into_iter().filter_map(|id| res_of(&dts.rel(id).to)).collect();
-                m.breakdowns.insert(rid, Breakdown { res: rid, parent_child_order: pco, children });
+                let children = out_rels(dts, rid, AR_BREAKDOWN_TREE)
+                    .into_iter()
+                    .filter_map(|id| res_of(&dts.rel(id).to))
+                    .collect();
+                m.breakdowns.insert(
+                    rid,
+                    Breakdown {
+                        res: rid,
+                        parent_child_order: pco,
+                        children,
+                    },
+                );
             }
             "ruleNode" | "conceptRelationshipNode" | "dimensionRelationshipNode" | "aspectNode" => {
                 let kind = match &*r.element.local {
@@ -144,12 +171,17 @@ pub fn build(dts: &Dts) -> Model {
                     "dimensionRelationshipNode" => DefKind::DimRel,
                     _ => DefKind::Aspect,
                 };
-                let children =
-                    out_rels(dts, rid, AR_NODE_SUBTREE).into_iter().filter_map(|id| res_of(&dts.rel(id).to)).collect();
+                let children = out_rels(dts, rid, AR_NODE_SUBTREE)
+                    .into_iter()
+                    .filter_map(|id| res_of(&dts.rel(id).to))
+                    .collect();
                 if kind == DefKind::Aspect {
                     let f = out_rels(dts, rid, AR_ASPECT_FILTER)
                         .into_iter()
-                        .filter_map(|id| res_of(&dts.rel(id).to).map(|to| (to, bool_att(dts.arc_node(id), "complement"))))
+                        .filter_map(|id| {
+                            res_of(&dts.rel(id).to)
+                                .map(|to| (to, bool_att(dts.arc_node(id), "complement")))
+                        })
                         .collect();
                     m.aspect_filters.insert(rid, f);
                 }
@@ -209,9 +241,17 @@ pub fn header_labels(dts: &Dts, r: ResourceId) -> Vec<String> {
     if let Some(l) = std_label(dts, r) {
         out.push(l);
     }
-    let mut others: Vec<&(String, String, String)> =
-        ls.iter().filter(|(role, lang, _)| role != GEN_STD_LABEL && (lang_ok(lang) || role.contains("code"))).collect();
-    others.sort_by_key(|(role, _, _)| role.rsplit('/').next().unwrap_or("").to_ascii_lowercase().contains("code"));
+    let mut others: Vec<&(String, String, String)> = ls
+        .iter()
+        .filter(|(role, lang, _)| role != GEN_STD_LABEL && (lang_ok(lang) || role.contains("code")))
+        .collect();
+    others.sort_by_key(|(role, _, _)| {
+        role.rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .contains("code")
+    });
     let mut seen: Vec<&str> = Vec::new();
     for (role, _, text) in others {
         if seen.contains(&role.as_str()) {

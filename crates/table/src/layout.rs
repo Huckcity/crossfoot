@@ -122,8 +122,14 @@ pub enum ConstraintValue {
     Instant(String),
     Duration(String, String),
     Forever,
-    Identifier { scheme: String, value: String },
-    Unit { numerator: Vec<QName>, denominator: Vec<QName> },
+    Identifier {
+        scheme: String,
+        value: String,
+    },
+    Unit {
+        numerator: Vec<QName>,
+        denominator: Vec<QName>,
+    },
     /// Serialized XML content of the value element (typed dimension members, OCC content).
     Xml(String),
 }
@@ -147,7 +153,11 @@ impl Writer {
         if let Some(p) = self.prefixes.get(&*q.ns) {
             return format!("{}:{}", p, q.local);
         }
-        let mut p = if q.prefix.is_empty() { "ns".to_string() } else { q.prefix.to_string() };
+        let mut p = if q.prefix.is_empty() {
+            "ns".to_string()
+        } else {
+            q.prefix.to_string()
+        };
         if p == "xml" || p == "xmlns" || self.prefixes.values().any(|v| *v == p) {
             let base = p.clone();
             let mut i = 1;
@@ -174,7 +184,10 @@ const XBRLI: &str = "http://www.xbrl.org/2003/instance";
 
 /// Serialize table layouts as one `tableModel` document.
 pub fn to_layout_xml(layouts: &[TableLayout]) -> String {
-    let mut w = Writer { out: String::new(), prefixes: BTreeMap::new() };
+    let mut w = Writer {
+        out: String::new(),
+        prefixes: BTreeMap::new(),
+    };
     w.prefixes.insert(XBRLI.to_string(), "xbrli".to_string());
     for ts in layouts {
         w.indent(1);
@@ -189,11 +202,16 @@ pub fn to_layout_xml(layouts: &[TableLayout]) -> String {
             w.indent(2);
             w.out.push_str("<table>");
             for (n, v) in &t.parameters {
-                w.out.push_str(&format!("<!-- ${} = {} -->", n.replace("--", "- -"), v.replace("--", "- -")));
+                w.out.push_str(&format!(
+                    "<!-- ${} = {} -->",
+                    n.replace("--", "- -"),
+                    v.replace("--", "- -")
+                ));
             }
             for h in &t.headers {
                 w.indent(3);
-                w.out.push_str(&format!("<headers axis=\"{}\">", h.axis.as_str()));
+                w.out
+                    .push_str(&format!("<headers axis=\"{}\">", h.axis.as_str()));
                 for g in &h.groups {
                     w.indent(4);
                     w.out.push_str("<group>");
@@ -342,7 +360,10 @@ fn write_value(w: &mut Writer, v: &ConstraintValue) {
             w.text(value);
             w.out.push_str("</xbrli:identifier></value>");
         }
-        ConstraintValue::Unit { numerator, denominator } => {
+        ConstraintValue::Unit {
+            numerator,
+            denominator,
+        } => {
             w.out.push_str("<value><xbrli:unit>");
             let measures = |w: &mut Writer, ms: &[QName]| {
                 for m in ms {
@@ -357,7 +378,8 @@ fn write_value(w: &mut Writer, v: &ConstraintValue) {
             } else {
                 w.out.push_str("<xbrli:divide><xbrli:unitNumerator>");
                 measures(w, numerator);
-                w.out.push_str("</xbrli:unitNumerator><xbrli:unitDenominator>");
+                w.out
+                    .push_str("</xbrli:unitNumerator><xbrli:unitDenominator>");
                 measures(w, denominator);
                 w.out.push_str("</xbrli:unitDenominator></xbrli:divide>");
             }
@@ -368,5 +390,54 @@ fn write_value(w: &mut Writer, v: &ConstraintValue) {
             w.out.push_str(x);
             w.out.push_str("</value>");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_xml_shape() {
+        let cell = HeaderCell {
+            span: 2,
+            rollup: false,
+            labels: vec!["Label & co".into()],
+            constraints: vec![Constraint {
+                tag: None,
+                aspect: AspectName::Dimension(QName::with_prefix("urn:t", "D", "t")),
+                value: ConstraintValue::QName(QName::with_prefix("urn:t", "d1", "t")),
+            }],
+        };
+        let t = LayoutTable {
+            parameters: vec![],
+            headers: vec![AxisHeaders {
+                axis: Axis::X,
+                groups: vec![HeaderGroup {
+                    label: Some("G".into()),
+                    rows: vec![HeaderRow { cells: vec![cell] }],
+                }],
+            }],
+            body: vec![vec![vec![
+                BodyCell {
+                    facts: vec!["file:///i.xml#f1".into()],
+                },
+                BodyCell::default(),
+            ]]],
+        };
+        let xml = to_layout_xml(&[TableLayout {
+            label: Some("T".into()),
+            tables: vec![t],
+            ..Default::default()
+        }]);
+        let doc = crossfoot_core::xml::parse_str("t.xml", &xml).expect("well-formed");
+        let root = doc.document_element().unwrap();
+        assert!(root.is(TABLE_MODEL_NS, "tableModel"));
+        assert!(xml.contains("<cell span=\"2\">"));
+        assert!(xml.contains("<label>Label &amp; co</label>"));
+        assert!(xml.contains("<aspect>t:D</aspect>"));
+        assert!(xml.contains("xmlns:t=\"urn:t\""));
+        assert!(xml.contains("<fact>file:///i.xml#f1</fact>"));
+        assert!(xml.contains("<cell/>"));
     }
 }

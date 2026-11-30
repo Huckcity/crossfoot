@@ -15,11 +15,10 @@ use crate::filters;
 use crate::layout::*;
 use crate::xp::{self, Env};
 
-thread_local! {
-    static DEFAULTS: std::cell::RefCell<BTreeMap<QName, QName>> = std::cell::RefCell::new(BTreeMap::new());
-}
-
 pub const XFI_ROOT: &str = "{http://www.xbrl.org/2008/function/instance}root";
+
+/// A constraint set: optional tag and aspect values.
+pub type RuleSet = (Option<String>, Vec<(Aspect, AVal)>);
 
 /// A structural node.
 #[derive(Clone, Debug, Default)]
@@ -28,7 +27,7 @@ pub struct SNode {
     pub rollup: bool,
     pub is_abstract: bool,
     /// Constraint sets: (tag, aspect values); the untagged set has tag `None`.
-    pub sets: Vec<(Option<String>, Vec<(Aspect, AVal)>)>,
+    pub sets: Vec<RuleSet>,
     pub tag_selectors: Vec<String>,
     pub labels: Vec<String>,
     pub children: Vec<SNode>,
@@ -58,7 +57,10 @@ impl SNode {
         self.untagged()
     }
     fn covers(&self) -> BTreeSet<Aspect> {
-        self.sets.iter().flat_map(|(_, v)| v.iter().map(|(a, _)| a.clone())).collect()
+        self.sets
+            .iter()
+            .flat_map(|(_, v)| v.iter().map(|(a, _)| a.clone()))
+            .collect()
     }
     fn depth(&self) -> usize {
         1 + self.children.iter().map(|c| c.depth()).max().unwrap_or(0)
@@ -83,7 +85,8 @@ fn qn_child(n: Node<'_>, ns: &str, local: &str) -> Option<QName> {
 }
 
 fn child_text(n: Node<'_>, local: &str) -> Option<String> {
-    n.first_element_named(TABLE_NS, local).map(|c| c.string_value().trim().to_string())
+    n.first_element_named(TABLE_NS, local)
+        .map(|c| c.string_value().trim().to_string())
 }
 
 fn atomic_qname(a: &Atomic) -> Option<QName> {
@@ -143,7 +146,11 @@ impl<'a> Renderer<'a> {
 
     fn render_table(&mut self, t: &Table) -> Option<TableLayout> {
         let label = defn::std_label(self.dts, t.res).or_else(|| {
-            self.dts.role_types.get(t.link_role.as_str()).and_then(|v| v.first()).and_then(|r| r.definition.clone())
+            self.dts
+                .role_types
+                .get(t.link_role.as_str())
+                .and_then(|v| v.first())
+                .and_then(|r| r.definition.clone())
         });
         let mut layout = TableLayout {
             table_id: self.dts.resource(t.res).id.as_ref().map(|s| s.to_string()),
@@ -163,7 +170,7 @@ impl<'a> Renderer<'a> {
             params.push((name.clone(), seq));
         }
         // lexicographic order of names, last name iterates first
-        params.sort_by(|a, b| b.0.clark().cmp(&a.0.clark()));
+        params.sort_by_key(|p| std::cmp::Reverse(p.0.clark()));
         let counts: Vec<usize> = params.iter().map(|(_, s)| s.len()).collect();
         let total: usize = counts.iter().product();
         let mut idx = vec![0usize; params.len()];
@@ -172,7 +179,10 @@ impl<'a> Renderer<'a> {
             let mut shown = Vec::new();
             for (i, (name, seq)) in params.iter().enumerate() {
                 let v: Seq = vec![seq[idx[i]].clone()];
-                shown.push((name.lexical(), v.iter().map(item_string).collect::<Vec<_>>().join(" ")));
+                shown.push((
+                    name.lexical(),
+                    v.iter().map(item_string).collect::<Vec<_>>().join(" "),
+                ));
                 self.env.params.insert(name.clark(), Rc::new(v));
             }
             shown.reverse();
@@ -277,15 +287,23 @@ impl<'a> Renderer<'a> {
             let tree = self.resolve_breakdown(t, *b, &facts)?;
             let covered = crate::statics::breakdown_aspects(self.dts, &self.model, *b);
             let mut missing = false;
-            check_missing(&tree, &mut Vec::new(), &covered, &self.defaults, &mut missing);
+            check_missing(
+                &tree,
+                &mut Vec::new(),
+                &covered,
+                &self.defaults,
+                &mut missing,
+            );
             if missing {
-                self.error("xbrlte:missingAspectValue", "a breakdown leaf has no value for a covered aspect");
+                self.error(
+                    "xbrlte:missingAspectValue",
+                    "a breakdown leaf has no value for a covered aspect",
+                );
                 return None;
             }
             axes.entry(*axis).or_default().push((*b, tree));
         }
         let mut lt = LayoutTable::default();
-        DEFAULTS.with(|d| *d.borrow_mut() = self.defaults.clone());
         let mut axis_leaves: HashMap<Axis, Vec<Vec<&SNode>>> = HashMap::new();
         let mut empty_breakdown = false;
         for axis in [Axis::Z, Axis::Y, Axis::X] {
@@ -296,7 +314,10 @@ impl<'a> Renderer<'a> {
             if bds.iter().any(|(_, tr)| tr.is_empty()) && axis != Axis::Z {
                 empty_breakdown = true;
             }
-            let depths: Vec<usize> = bds.iter().map(|(_, tr)| tr.iter().map(|n| n.depth()).max().unwrap_or(0)).collect();
+            let depths: Vec<usize> = bds
+                .iter()
+                .map(|(_, tr)| tr.iter().map(|n| n.depth()).max().unwrap_or(0))
+                .collect();
             let mut groups: Vec<HeaderGroup> = bds
                 .iter()
                 .zip(&depths)
@@ -313,7 +334,15 @@ impl<'a> Renderer<'a> {
                     g.rows.clear();
                 }
             } else {
-                lay_breakdowns(&trees, &depths, 0, &mut groups, &mut Vec::new(), &mut leaves);
+                lay_breakdowns(
+                    &self.defaults,
+                    &trees,
+                    &depths,
+                    0,
+                    &mut groups,
+                    &mut Vec::new(),
+                    &mut leaves,
+                );
             }
             // groups stay even when empty and unlabeled (a breakdown without nodes)
             lt.headers.push(AxisHeaders { axis, groups });
@@ -357,12 +386,22 @@ impl<'a> Renderer<'a> {
         Some(lt)
     }
 
-    fn body_cell(&self, z: &[&SNode], y: &[&SNode], x: &[&SNode], facts: &[FactInfo]) -> (BodyCell, usize, bool) {
+    fn body_cell(
+        &self,
+        z: &[&SNode],
+        y: &[&SNode],
+        x: &[&SNode],
+        facts: &[FactInfo],
+    ) -> (BodyCell, usize, bool) {
         let mut tags: BTreeSet<String> = BTreeSet::new();
         for path in [z, y, x] {
             let mut pt: BTreeSet<String> = BTreeSet::new();
             for n in path {
-                let is_crn = n.defn.and_then(|d| self.model.nodes.get(&d)).map(|d| d.kind == DefKind::ConceptRel).unwrap_or(false);
+                let is_crn = n
+                    .defn
+                    .and_then(|d| self.model.nodes.get(&d))
+                    .map(|d| d.kind == DefKind::ConceptRel)
+                    .unwrap_or(false);
                 if is_crn && !n.rollup {
                     // period selectors from preferred labels do not inherit down a concept tree
                     pt.retain(|t| t != "table.periodStart" && t != "table.periodEnd");
@@ -371,8 +410,11 @@ impl<'a> Renderer<'a> {
             }
             tags.extend(pt);
         }
-        let period_tags: BTreeSet<String> =
-            tags.iter().filter(|t| *t == "table.periodStart" || *t == "table.periodEnd").cloned().collect();
+        let period_tags: BTreeSet<String> = tags
+            .iter()
+            .filter(|t| *t == "table.periodStart" || *t == "table.periodEnd")
+            .cloned()
+            .collect();
         if !period_tags.is_empty() {
             tags = period_tags;
         }
@@ -383,11 +425,17 @@ impl<'a> Renderer<'a> {
             }
             let hits = tagged.iter().filter(|t| tags.contains(**t)).count();
             if hits > 1 {
-                self.late.borrow_mut().push(Diagnostic::error("xbrlte:tagSelectorClash", "cell matches several rule sets of a node"));
+                self.late.borrow_mut().push(Diagnostic::error(
+                    "xbrlte:tagSelectorClash",
+                    "cell matches several rule sets of a node",
+                ));
             }
             let has_untagged = n.untagged().map(|v| !v.is_empty()).unwrap_or(false);
             if !has_untagged && tags.iter().any(|t| !tagged.contains(&t)) {
-                self.late.borrow_mut().push(Diagnostic::error("xbrlte:noMatchingConstraintSet", "no rule set matches a cell tag selector"));
+                self.late.borrow_mut().push(Diagnostic::error(
+                    "xbrlte:noMatchingConstraintSet",
+                    "no rule set matches a cell tag selector",
+                ));
             }
         }
         let mut vals: BTreeMap<Aspect, AVal> = BTreeMap::new();
@@ -437,23 +485,56 @@ impl<'a> Renderer<'a> {
 
     // ---------------------------------------------------------------- resolution
 
-    fn pco_of(&self, t: &Table, b: ResourceId, ancestors: &[ResourceId], node: ResourceId) -> String {
-        if let Some(p) = self.model.nodes.get(&node).and_then(|n| n.parent_child_order.clone()) {
+    fn pco_of(
+        &self,
+        t: &Table,
+        b: ResourceId,
+        ancestors: &[ResourceId],
+        node: ResourceId,
+    ) -> String {
+        if let Some(p) = self
+            .model
+            .nodes
+            .get(&node)
+            .and_then(|n| n.parent_child_order.clone())
+        {
             return p;
         }
         for a in ancestors.iter().rev() {
-            if let Some(p) = self.model.nodes.get(a).and_then(|n| n.parent_child_order.clone()) {
+            if let Some(p) = self
+                .model
+                .nodes
+                .get(a)
+                .and_then(|n| n.parent_child_order.clone())
+            {
                 return p;
             }
         }
-        if let Some(p) = self.model.breakdowns.get(&b).and_then(|bd| bd.parent_child_order.clone()) {
+        if let Some(p) = self
+            .model
+            .breakdowns
+            .get(&b)
+            .and_then(|bd| bd.parent_child_order.clone())
+        {
             return p;
         }
-        t.parent_child_order.clone().unwrap_or_else(|| "parent-first".into())
+        t.parent_child_order
+            .clone()
+            .unwrap_or_else(|| "parent-first".into())
     }
 
-    fn resolve_breakdown(&mut self, t: &Table, b: ResourceId, facts: &[FactInfo]) -> Option<Vec<SNode>> {
-        let children = self.model.breakdowns.get(&b).map(|bd| bd.children.clone()).unwrap_or_default();
+    fn resolve_breakdown(
+        &mut self,
+        t: &Table,
+        b: ResourceId,
+        facts: &[FactInfo],
+    ) -> Option<Vec<SNode>> {
+        let children = self
+            .model
+            .breakdowns
+            .get(&b)
+            .map(|bd| bd.children.clone())
+            .unwrap_or_default();
         let mut out = Vec::new();
         for c in children {
             let nodes = self.resolve_node(t, b, &[], c, facts, &[])?;
@@ -478,7 +559,9 @@ impl<'a> Renderer<'a> {
         facts: &[FactInfo],
         inherited: &[(Aspect, AVal)],
     ) -> Option<Vec<SNode>> {
-        let Some(dn) = self.model.nodes.get(&r).cloned() else { return Some(Vec::new()) };
+        let Some(dn) = self.model.nodes.get(&r).cloned() else {
+            return Some(Vec::new());
+        };
         let mut anc = ancestors.to_vec();
         anc.push(r);
         let pco = self.pco_of(t, b, ancestors, r);
@@ -509,10 +592,19 @@ impl<'a> Renderer<'a> {
                             let target = match tag {
                                 None => k.untagged_mut(),
                                 Some(tg) => {
-                                    if !k.sets.iter().any(|(x, _)| x.as_deref() == Some(tg.as_str())) {
+                                    if !k
+                                        .sets
+                                        .iter()
+                                        .any(|(x, _)| x.as_deref() == Some(tg.as_str()))
+                                    {
                                         k.sets.push((Some(tg.clone()), Vec::new()));
                                     }
-                                    &mut k.sets.iter_mut().find(|(x, _)| x.as_deref() == Some(tg.as_str())).unwrap().1
+                                    &mut k
+                                        .sets
+                                        .iter_mut()
+                                        .find(|(x, _)| x.as_deref() == Some(tg.as_str()))
+                                        .unwrap()
+                                        .1
                                 }
                             };
                             for (a, v) in vals {
@@ -530,7 +622,10 @@ impl<'a> Renderer<'a> {
                     return Some(kids);
                 }
                 if !kids.is_empty() && !s.is_abstract {
-                    let roll = SNode { rollup: true, ..Default::default() };
+                    let roll = SNode {
+                        rollup: true,
+                        ..Default::default()
+                    };
                     if pco == "children-first" {
                         kids.push(roll);
                     } else {
@@ -548,7 +643,7 @@ impl<'a> Renderer<'a> {
 
     // ---------------------------------------------------------------- rule nodes
 
-    fn rule_sets(&mut self, n: Node<'_>) -> Option<Vec<(Option<String>, Vec<(Aspect, AVal)>)>> {
+    fn rule_sets(&mut self, n: Node<'_>) -> Option<Vec<RuleSet>> {
         let mut sets = Vec::new();
         let untagged = self.eval_rules(n)?;
         sets.push((None, untagged));
@@ -562,7 +657,10 @@ impl<'a> Renderer<'a> {
 
     fn xerr(&mut self, e: &crossfoot_xpath::XError, what: &str) {
         let code = xp::err_code(e);
-        let code = if code.ends_with("XPTY0004") || code.ends_with("FORG0001") || code.ends_with("FORG0006") {
+        let code = if code.ends_with("XPTY0004")
+            || code.ends_with("FORG0001")
+            || code.ends_with("FORG0006")
+        {
             "xbrlte:expressionNotCastableToRequiredType".to_string()
         } else {
             code
@@ -575,7 +673,10 @@ impl<'a> Renderer<'a> {
             Ok(s) => match xp::single_atomic(&s).as_ref().and_then(atomic_qname) {
                 Some(q) => Some(q),
                 None => {
-                    self.error("xbrlte:expressionNotCastableToRequiredType", format!("{} is not a QName", expr));
+                    self.error(
+                        "xbrlte:expressionNotCastableToRequiredType",
+                        format!("{} is not a QName", expr),
+                    );
                     None
                 }
             },
@@ -591,7 +692,10 @@ impl<'a> Renderer<'a> {
             Ok(s) => match xp::single_atomic(&s) {
                 Some(a) => Some(a),
                 None => {
-                    self.error("xbrlte:expressionNotCastableToRequiredType", format!("{} is not a single value", expr));
+                    self.error(
+                        "xbrlte:expressionNotCastableToRequiredType",
+                        format!("{} is not a single value", expr),
+                    );
                     None
                 }
             },
@@ -636,7 +740,10 @@ impl<'a> Renderer<'a> {
                         match to_date(&a, true) {
                             Some(d) => Period::Instant(d),
                             None => {
-                                self.error("xbrlte:expressionNotCastableToRequiredType", "instant is not a date");
+                                self.error(
+                                    "xbrlte:expressionNotCastableToRequiredType",
+                                    "instant is not a date",
+                                );
                                 return None;
                             }
                         }
@@ -646,7 +753,10 @@ impl<'a> Renderer<'a> {
                         match (to_date(&s, false), to_date(&e, true)) {
                             (Some(s), Some(e)) => Period::Duration { start: s, end: e },
                             _ => {
-                                self.error("xbrlte:expressionNotCastableToRequiredType", "duration is not dates");
+                                self.error(
+                                    "xbrlte:expressionNotCastableToRequiredType",
+                                    "duration is not dates",
+                                );
                                 return None;
                             }
                         }
@@ -659,7 +769,9 @@ impl<'a> Renderer<'a> {
                     let mut num = Vec::new();
                     let mut den = Vec::new();
                     for m in r.elements() {
-                        let Some(expr) = m.att("measure") else { continue };
+                        let Some(expr) = m.att("measure") else {
+                            continue;
+                        };
                         let q = self.eval_qname_expr(m, expr)?;
                         match m.local() {
                             "multiplyBy" => num.push(q),
@@ -672,13 +784,19 @@ impl<'a> Renderer<'a> {
                     out.push((Aspect::Unit, AVal::Unit(num, den)));
                 }
                 "explicitDimension" => {
-                    let Some(dim) = r.att("dimension").and_then(|d| r.resolve_qname(d.trim(), true)) else { continue };
+                    let Some(dim) = r
+                        .att("dimension")
+                        .and_then(|d| r.resolve_qname(d.trim(), true))
+                    else {
+                        continue;
+                    };
                     let v = if r.first_element_named(FORMULA_NS, "omit").is_some() {
                         AVal::Absent
                     } else if let Some(m) = r.first_element_named(FORMULA_NS, "member") {
                         if let Some(q) = qn_child(m, FORMULA_NS, "qname") {
                             AVal::QName(q)
-                        } else if let Some(e) = m.first_element_named(FORMULA_NS, "qnameExpression") {
+                        } else if let Some(e) = m.first_element_named(FORMULA_NS, "qnameExpression")
+                        {
                             AVal::QName(self.eval_qname_expr(e, &e.string_value())?)
                         } else {
                             continue;
@@ -689,7 +807,12 @@ impl<'a> Renderer<'a> {
                     out.push((Aspect::Dim(dim), v));
                 }
                 "typedDimension" => {
-                    let Some(dim) = r.att("dimension").and_then(|d| r.resolve_qname(d.trim(), true)) else { continue };
+                    let Some(dim) = r
+                        .att("dimension")
+                        .and_then(|d| r.resolve_qname(d.trim(), true))
+                    else {
+                        continue;
+                    };
                     let v = if r.first_element_named(FORMULA_NS, "omit").is_some() {
                         AVal::Absent
                     } else if let Some(val) = r.first_element_named(FORMULA_NS, "value") {
@@ -702,7 +825,10 @@ impl<'a> Renderer<'a> {
                             Ok(s) => match s.first() {
                                 Some(Item::Node(nd)) if s.len() == 1 => typed_from_xnode(nd),
                                 _ => {
-                                    self.error("xbrlte:expressionNotCastableToRequiredType", "typed dimension xpath");
+                                    self.error(
+                                        "xbrlte:expressionNotCastableToRequiredType",
+                                        "typed dimension xpath",
+                                    );
                                     return None;
                                 }
                             },
@@ -717,12 +843,20 @@ impl<'a> Renderer<'a> {
                     out.push((Aspect::Dim(dim), v));
                 }
                 "occEmpty" | "occFragments" | "occXpath" => {
-                    let a = if r.att("occ").map(|s| s.trim()) == Some("segment") { Aspect::Segment } else { Aspect::Scenario };
+                    let a = if r.att("occ").map(|s| s.trim()) == Some("segment") {
+                        Aspect::Segment
+                    } else {
+                        Aspect::Scenario
+                    };
                     let (key, xml) = match r.local() {
                         "occFragments" => {
-                            let mut keys: Vec<String> = r.elements().map(crate::aspects::elem_key).collect();
+                            let mut keys: Vec<String> =
+                                r.elements().map(crate::aspects::elem_key).collect();
                             keys.sort();
-                            (keys.join(","), r.elements().map(|e| e.to_xml()).collect::<String>())
+                            (
+                                keys.join(","),
+                                r.elements().map(|e| e.to_xml()).collect::<String>(),
+                            )
                         }
                         "occXpath" => match self.eval(r, r.att("select").unwrap_or("()")) {
                             Ok(s) => {
@@ -756,9 +890,16 @@ impl<'a> Renderer<'a> {
 
     // ---------------------------------------------------------------- relationship nodes
 
-    fn rel_strings(&mut self, n: Node<'_>, local: &str, expr_local: &str) -> Option<Option<Vec<String>>> {
-        let lits: Vec<String> =
-            n.elements_named(TABLE_NS, local).map(|c| c.string_value().trim().to_string()).collect();
+    fn rel_strings(
+        &mut self,
+        n: Node<'_>,
+        local: &str,
+        expr_local: &str,
+    ) -> Option<Option<Vec<String>>> {
+        let lits: Vec<String> = n
+            .elements_named(TABLE_NS, local)
+            .map(|c| c.string_value().trim().to_string())
+            .collect();
         if !lits.is_empty() {
             return Some(Some(lits));
         }
@@ -769,7 +910,10 @@ impl<'a> Renderer<'a> {
             match self.eval(e, &e.string_value()) {
                 Ok(s) => {
                     if s.len() != 1 {
-                        self.error("xbrlte:expressionNotCastableToRequiredType", format!("{} must be a single value", expr_local));
+                        self.error(
+                            "xbrlte:expressionNotCastableToRequiredType",
+                            format!("{} must be a single value", expr_local),
+                        );
                         return None;
                     }
                     for a in xp::atomics(&s) {
@@ -785,10 +929,18 @@ impl<'a> Renderer<'a> {
         Some(if any { Some(out) } else { None })
     }
 
-    fn rel_qnames(&mut self, n: Node<'_>, local: &str, expr_local: &str) -> Option<Option<Vec<QName>>> {
+    fn rel_qnames(
+        &mut self,
+        n: Node<'_>,
+        local: &str,
+        expr_local: &str,
+    ) -> Option<Option<Vec<QName>>> {
         let mut out = Vec::new();
         let mut any = false;
-        for c in n.elements().filter(|c| c.ns() == TABLE_NS && (c.local() == local || c.local() == expr_local)) {
+        for c in n
+            .elements()
+            .filter(|c| c.ns() == TABLE_NS && (c.local() == local || c.local() == expr_local))
+        {
             any = true;
             if c.local() == local {
                 match c.resolve_qname(c.string_value().trim(), true) {
@@ -802,14 +954,20 @@ impl<'a> Renderer<'a> {
                 match self.eval(c, &c.string_value()) {
                     Ok(s) => {
                         if s.len() != 1 {
-                            self.error("xbrlte:expressionNotCastableToRequiredType", format!("{} must be a single QName", expr_local));
+                            self.error(
+                                "xbrlte:expressionNotCastableToRequiredType",
+                                format!("{} must be a single QName", expr_local),
+                            );
                             return None;
                         }
                         for a in xp::atomics(&s) {
                             match atomic_qname(&a) {
                                 Some(q) => out.push(q),
                                 None => {
-                                    self.error("xbrlte:expressionNotCastableToRequiredType", "not a QName");
+                                    self.error(
+                                        "xbrlte:expressionNotCastableToRequiredType",
+                                        "not a QName",
+                                    );
                                     return None;
                                 }
                             }
@@ -833,7 +991,10 @@ impl<'a> Renderer<'a> {
             match self.eval(e, &e.string_value()) {
                 Ok(s) if s.len() == 1 => return Some(item_string(&s[0])),
                 Ok(_) => {
-                    self.error("xbrlte:expressionNotCastableToRequiredType", "formulaAxis must be a single token");
+                    self.error(
+                        "xbrlte:expressionNotCastableToRequiredType",
+                        "formulaAxis must be a single token",
+                    );
                     return None;
                 }
                 Err(e) => {
@@ -852,7 +1013,10 @@ impl<'a> Renderer<'a> {
             match self.eval(e, &e.string_value()) {
                 Ok(s) if s.len() == 1 => item_string(&s[0]),
                 Ok(_) => {
-                    self.error("xbrlte:expressionNotCastableToRequiredType", "generations must be a single integer");
+                    self.error(
+                        "xbrlte:expressionNotCastableToRequiredType",
+                        "generations must be a single integer",
+                    );
                     return None;
                 }
                 Err(e) => {
@@ -866,21 +1030,37 @@ impl<'a> Renderer<'a> {
         match text.trim().parse::<i64>() {
             Ok(v) if v >= 0 => Some(v as u64),
             _ => {
-                self.error("xbrlte:expressionNotCastableToRequiredType", "generations is not a non-negative integer");
+                self.error(
+                    "xbrlte:expressionNotCastableToRequiredType",
+                    "generations is not a non-negative integer",
+                );
                 None
             }
         }
     }
 
-    fn concept_rel_nodes(&mut self, r: ResourceId, dn: &defn::DefNode, pco: &str) -> Option<Vec<SNode>> {
+    fn concept_rel_nodes(
+        &mut self,
+        r: ResourceId,
+        dn: &defn::DefNode,
+        pco: &str,
+    ) -> Option<Vec<SNode>> {
         let n = self.dts.resource_node(r);
-        let sources = self.rel_qnames(n, "relationshipSource", "relationshipSourceExpression")?.unwrap_or_default();
-        let sources = if sources.is_empty() { vec![QName::from_clark(XFI_ROOT)] } else { sources };
+        let sources = self
+            .rel_qnames(n, "relationshipSource", "relationshipSourceExpression")?
+            .unwrap_or_default();
+        let sources = if sources.is_empty() {
+            vec![QName::from_clark(XFI_ROOT)]
+        } else {
+            sources
+        };
         let linkroles = match self.rel_strings(n, "linkrole", "linkroleExpression")? {
             Some(v) => v,
             None => vec![crossfoot_core::role::LINK.to_string()],
         };
-        let arcroles = self.rel_strings(n, "arcrole", "arcroleExpression")?.unwrap_or_default();
+        let arcroles = self
+            .rel_strings(n, "arcrole", "arcroleExpression")?
+            .unwrap_or_default();
         let linknames = self.rel_qnames(n, "linkname", "linknameExpression")?;
         let arcnames = self.rel_qnames(n, "arcname", "arcnameExpression")?;
         let axis = self.formula_axis(n)?;
@@ -895,23 +1075,37 @@ impl<'a> Renderer<'a> {
             "sibling-or-descendant-or-self",
         ];
         if !valid.contains(&axis.as_str()) {
-            self.error("xbrlte:expressionNotCastableToRequiredType", format!("invalid formula axis {}", axis));
+            self.error(
+                "xbrlte:expressionNotCastableToRequiredType",
+                format!("invalid formula axis {}", axis),
+            );
             return None;
         }
         for lr in &linkroles {
             if lr.is_empty() || lr.contains("##") || lr.contains(' ') {
-                self.error("xbrlte:expressionNotCastableToRequiredType", format!("invalid linkrole {}", lr));
+                self.error(
+                    "xbrlte:expressionNotCastableToRequiredType",
+                    format!("invalid linkrole {}", lr),
+                );
                 return None;
             }
         }
         for ar in &arcroles {
             if ar.is_empty() || ar.contains("##") || ar.contains(' ') {
-                self.error("xbrlte:expressionNotCastableToRequiredType", format!("invalid arcrole {}", ar));
+                self.error(
+                    "xbrlte:expressionNotCastableToRequiredType",
+                    format!("invalid arcrole {}", ar),
+                );
                 return None;
             }
         }
         let mut gens = self.generations(n)?;
-        if gens == 0 && matches!(axis.as_str(), "child" | "child-or-self" | "sibling" | "sibling-or-self") {
+        if gens == 0
+            && matches!(
+                axis.as_str(),
+                "child" | "child-or-self" | "sibling" | "sibling-or-self"
+            )
+        {
             gens = 1;
         }
         // the network: effective relationships matching the selectors
@@ -922,20 +1116,36 @@ impl<'a> Renderer<'a> {
             .filter(|(k, _)| {
                 arcroles.iter().any(|a| *a == *k.arcrole)
                     && linkroles.iter().any(|l| *l == *k.link_role)
-                    && linknames.as_ref().map(|v| v.contains(&k.link_name)).unwrap_or(true)
-                    && arcnames.as_ref().map(|v| v.contains(&k.arc_name)).unwrap_or(true)
+                    && linknames
+                        .as_ref()
+                        .map(|v| v.contains(&k.link_name))
+                        .unwrap_or(true)
+                    && arcnames
+                        .as_ref()
+                        .map(|v| v.contains(&k.arc_name))
+                        .unwrap_or(true)
             })
             .flat_map(|(_, v)| v.iter().copied())
             .collect();
         for &id in &rels {
             let an = self.dts.arc_node(id);
-            if an.att("preferredLabel").is_some() && an.attr("http://xbrl.org/2013/preferred-label", "preferredLabel").is_some() {
-                self.error("xbrlte:ambiguousPreferredLabel", "arc has both preferredLabel and gpl:preferredLabel");
+            if an.att("preferredLabel").is_some()
+                && an
+                    .attr("http://xbrl.org/2013/preferred-label", "preferredLabel")
+                    .is_some()
+            {
+                self.error(
+                    "xbrlte:ambiguousPreferredLabel",
+                    "arc has both preferredLabel and gpl:preferredLabel",
+                );
             }
         }
         let net = Network::new(self.dts, &rels);
         if net.networks > 1 {
-            self.error("xbrlte:ambiguousConceptNetwork", "concept relationship node spans several networks");
+            self.error(
+                "xbrlte:ambiguousConceptNetwork",
+                "concept relationship node spans several networks",
+            );
             return None;
         }
         for s in &sources {
@@ -943,9 +1153,17 @@ impl<'a> Renderer<'a> {
                 continue;
             }
             match self.dts.concept(s) {
-                Some(c) if !matches!(c.kind, crossfoot_core::ConceptKind::Hypercube | crossfoot_core::ConceptKind::Dimension) => {}
+                Some(c)
+                    if !matches!(
+                        c.kind,
+                        crossfoot_core::ConceptKind::Hypercube
+                            | crossfoot_core::ConceptKind::Dimension
+                    ) => {}
                 _ => {
-                    self.error("xbrlte:invalidConceptRelationshipSource", format!("{} is not a concept", s));
+                    self.error(
+                        "xbrlte:invalidConceptRelationshipSource",
+                        format!("{} is not a concept", s),
+                    );
                     return None;
                 }
             }
@@ -955,12 +1173,23 @@ impl<'a> Renderer<'a> {
             let mut tags: Vec<String> = tag_sel.iter().cloned().collect();
             if let Some(rid) = rel {
                 let an = me.dts.arc_node(rid);
-                let pl = me.dts.rel(rid).preferred_label.as_deref().map(|s| s.to_string()).or_else(|| {
-                    an.attr("http://xbrl.org/2013/preferred-label", "preferredLabel").map(|s| s.trim().to_string())
-                });
+                let pl = me
+                    .dts
+                    .rel(rid)
+                    .preferred_label
+                    .as_deref()
+                    .map(|s| s.to_string())
+                    .or_else(|| {
+                        an.attr("http://xbrl.org/2013/preferred-label", "preferredLabel")
+                            .map(|s| s.trim().to_string())
+                    });
                 match pl.as_deref() {
-                    Some("http://www.xbrl.org/2003/role/periodStartLabel") => tags.push("table.periodStart".into()),
-                    Some("http://www.xbrl.org/2003/role/periodEndLabel") => tags.push("table.periodEnd".into()),
+                    Some("http://www.xbrl.org/2003/role/periodStartLabel") => {
+                        tags.push("table.periodStart".into())
+                    }
+                    Some("http://www.xbrl.org/2003/role/periodEndLabel") => {
+                        tags.push("table.periodEnd".into())
+                    }
                     _ => {}
                 }
             }
@@ -975,7 +1204,9 @@ impl<'a> Renderer<'a> {
         let mut out: Vec<SNode> = Vec::new();
         for s in &sources {
             let is_root = s.clark() == XFI_ROOT;
-            let descend = |me: &Renderer, q: &QName, depth: u64| -> Vec<SNode> { me.descend(&net, q, depth, gens, &mk) };
+            let descend = |me: &Renderer, q: &QName, depth: u64| -> Vec<SNode> {
+                me.descend(&net, q, depth, gens, &mk)
+            };
             match axis.as_str() {
                 "descendant" | "child" => {
                     if is_root {
@@ -1014,9 +1245,16 @@ impl<'a> Renderer<'a> {
                     }
                     let parents = net.parents(s);
                     let sibs: Vec<(QName, Option<RelId>)> = if parents.is_empty() {
-                        if net.is_root(s) { net.roots() } else { vec![(s.clone(), None)] }
+                        if net.is_root(s) {
+                            net.roots()
+                        } else {
+                            vec![(s.clone(), None)]
+                        }
                     } else {
-                        parents.iter().flat_map(|p| net.children(p).into_iter().map(|(q, r)| (q, Some(r)))).collect()
+                        parents
+                            .iter()
+                            .flat_map(|p| net.children(p).into_iter().map(|(q, r)| (q, Some(r))))
+                            .collect()
                     };
                     for (q, rel) in sibs {
                         if q == *s {
@@ -1039,7 +1277,10 @@ impl<'a> Renderer<'a> {
         // trim childless abstract nodes, add roll-ups
         trim_abstract(&mut out);
         if out.is_empty() {
-            self.error("xbrlte:closedDefinitionNodeZeroCardinality", "concept relationship node contributes no nodes");
+            self.error(
+                "xbrlte:closedDefinitionNodeZeroCardinality",
+                "concept relationship node contributes no nodes",
+            );
             return None;
         }
         for nd in out.iter_mut() {
@@ -1075,24 +1316,38 @@ impl<'a> Renderer<'a> {
         let dim = n
             .first_element_named(TABLE_NS, "dimension")
             .and_then(|c| c.resolve_qname(c.string_value().trim(), true));
-        let sources = self.rel_qnames(n, "relationshipSource", "relationshipSourceExpression")?.unwrap_or_default();
+        let sources = self
+            .rel_qnames(n, "relationshipSource", "relationshipSourceExpression")?
+            .unwrap_or_default();
         let linkrole = match self.rel_strings(n, "linkrole", "linkroleExpression")? {
             Some(v) if v.len() == 1 => Some(v[0].clone()),
             Some(_) => {
-                self.error("xbrlte:expressionNotCastableToRequiredType", "linkrole must be a single URI");
+                self.error(
+                    "xbrlte:expressionNotCastableToRequiredType",
+                    "linkrole must be a single URI",
+                );
                 return None;
             }
             None => None,
         };
         if let Some(lr) = &linkrole {
             if lr.is_empty() || lr.contains("##") || lr.contains(' ') {
-                self.error("xbrlte:expressionNotCastableToRequiredType", format!("invalid linkrole {}", lr));
+                self.error(
+                    "xbrlte:expressionNotCastableToRequiredType",
+                    format!("invalid linkrole {}", lr),
+                );
                 return None;
             }
         }
         let axis = self.formula_axis(n)?;
-        if !matches!(axis.as_str(), "descendant" | "descendant-or-self" | "child" | "child-or-self") {
-            self.error("xbrlte:expressionNotCastableToRequiredType", format!("invalid formula axis {}", axis));
+        if !matches!(
+            axis.as_str(),
+            "descendant" | "descendant-or-self" | "child" | "child-or-self"
+        ) {
+            self.error(
+                "xbrlte:expressionNotCastableToRequiredType",
+                format!("invalid formula axis {}", axis),
+            );
             return None;
         }
         let mut gens = self.generations(n)?;
@@ -1100,7 +1355,10 @@ impl<'a> Renderer<'a> {
             gens = 1;
         }
         let Some(dim) = dim else {
-            self.error("xbrlte:invalidExplicitDimensionQName", "dimension relationship node without a dimension");
+            self.error(
+                "xbrlte:invalidExplicitDimensionQName",
+                "dimension relationship node without a dimension",
+            );
             return None;
         };
         let is_dim = self
@@ -1109,29 +1367,53 @@ impl<'a> Renderer<'a> {
             .map(|c| c.kind == crossfoot_core::ConceptKind::Dimension && c.typed_domain.is_none())
             .unwrap_or(false);
         if !is_dim {
-            self.error("xbrlte:invalidExplicitDimensionQName", format!("{} is not an explicit dimension", dim));
+            self.error(
+                "xbrlte:invalidExplicitDimensionQName",
+                format!("{} is not an explicit dimension", dim),
+            );
             return None;
         }
         for s in &sources {
-            let ok = self.dts.concept(s).map(|c| c.kind == crossfoot_core::ConceptKind::Item).unwrap_or(false);
+            let ok = self
+                .dts
+                .concept(s)
+                .map(|c| c.kind == crossfoot_core::ConceptKind::Item)
+                .unwrap_or(false);
             if !ok {
-                self.error("xbrlte:invalidDimensionRelationshipSource", format!("{} is not a domain member", s));
+                self.error(
+                    "xbrlte:invalidDimensionRelationshipSource",
+                    format!("{} is not a domain member", s),
+                );
                 return None;
             }
         }
         let tree = DimTree::new(self.dts, &dim, linkrole.as_deref());
         let with_self = axis.ends_with("-or-self");
-        let dim_tag = self.model.nodes.get(&r).and_then(|d| d.tag_selector.clone());
+        let dim_tag = self
+            .model
+            .nodes
+            .get(&r)
+            .and_then(|d| d.tag_selector.clone());
         let mk = |_me: &Renderer, q: &QName, usable: bool| -> SNode {
             SNode {
                 defn: Some(r),
                 is_abstract: !usable,
-                sets: vec![(None, vec![(Aspect::Dim(dim.clone()), AVal::QName(q.clone()))])],
+                sets: vec![(
+                    None,
+                    vec![(Aspect::Dim(dim.clone()), AVal::QName(q.clone()))],
+                )],
                 tag_selectors: dim_tag.iter().cloned().collect(),
                 ..Default::default()
             }
         };
-        fn build(me: &Renderer, tree: &DimTree, idx: usize, depth: u64, gens: u64, mk: &dyn Fn(&Renderer, &QName, bool) -> SNode) -> Vec<SNode> {
+        fn build(
+            me: &Renderer,
+            tree: &DimTree,
+            idx: usize,
+            depth: u64,
+            gens: u64,
+            mk: &dyn Fn(&Renderer, &QName, bool) -> SNode,
+        ) -> Vec<SNode> {
             if gens != 0 && depth > gens {
                 return Vec::new();
             }
@@ -1169,7 +1451,10 @@ impl<'a> Renderer<'a> {
             add_rollups(nd, pco);
         }
         if out.is_empty() {
-            self.error("xbrlte:closedDefinitionNodeZeroCardinality", "dimension relationship node contributes no nodes");
+            self.error(
+                "xbrlte:closedDefinitionNodeZeroCardinality",
+                "dimension relationship node contributes no nodes",
+            );
             return None;
         }
         Some(out)
@@ -1189,7 +1474,9 @@ impl<'a> Renderer<'a> {
         inherited: &[(Aspect, AVal)],
     ) -> Option<Vec<SNode>> {
         let n = self.dts.resource_node(r);
-        let Some(ae) = n.elements().find(|e| e.ns() == TABLE_NS) else { return Some(Vec::new()) };
+        let Some(ae) = n.elements().find(|e| e.ns() == TABLE_NS) else {
+            return Some(Vec::new());
+        };
         let mut include_unreported = false;
         let aspect = match ae.local() {
             "conceptAspect" => Aspect::Concept,
@@ -1197,7 +1484,10 @@ impl<'a> Renderer<'a> {
             "entityIdentifierAspect" => Aspect::Entity,
             "periodAspect" => Aspect::Period,
             "dimensionAspect" => {
-                include_unreported = matches!(ae.att("includeUnreportedValue").map(|s| s.trim()), Some("true") | Some("1"));
+                include_unreported = matches!(
+                    ae.att("includeUnreportedValue").map(|s| s.trim()),
+                    Some("true") | Some("1")
+                );
                 match ae.resolve_qname(ae.string_value().trim(), true) {
                     Some(q) => Aspect::Dim(q),
                     None => return Some(Vec::new()),
@@ -1205,7 +1495,12 @@ impl<'a> Renderer<'a> {
             }
             _ => return Some(Vec::new()),
         };
-        let filters = self.model.aspect_filters.get(&r).cloned().unwrap_or_default();
+        let filters = self
+            .model
+            .aspect_filters
+            .get(&r)
+            .cloned()
+            .unwrap_or_default();
         let mut groups: Vec<(AVal, Vec<usize>)> = Vec::new();
         for (fi, f) in facts.iter().enumerate() {
             // values come from all (table-filtered) facts, not only those matching ancestors
@@ -1225,7 +1520,9 @@ impl<'a> Renderer<'a> {
                 continue;
             }
             match groups.iter_mut().find(|(g, _)| match (&aspect, g) {
-                (Aspect::Period, AVal::Period(p)) => matches!(&v, AVal::Period(q) if crate::aspects::period_eq(p, q)),
+                (Aspect::Period, AVal::Period(p)) => {
+                    matches!(&v, AVal::Period(q) if crate::aspects::period_eq(p, q))
+                }
                 _ => *g == v,
             }) {
                 Some(g) => g.1.push(fi),
@@ -1258,7 +1555,10 @@ impl<'a> Renderer<'a> {
     fn sort_key(&self, aspect: &Aspect, v: &AVal, facts: &[FactInfo], fis: &[usize]) -> String {
         match (aspect, v) {
             (_, AVal::Absent) => "\u{10FFFF}".into(),
-            (Aspect::Concept, _) => format!("{:09}", fis.iter().map(|i| facts[*i].doc_order).min().unwrap_or(0)),
+            (Aspect::Concept, _) => format!(
+                "{:09}",
+                fis.iter().map(|i| facts[*i].doc_order).min().unwrap_or(0)
+            ),
             (Aspect::Period, AVal::Period(Period::Instant(i))) => format!("1 {}", i.canonical()),
             (Aspect::Period, AVal::Period(Period::Duration { start, end })) => {
                 format!("2 {} {}", start.canonical(), end.canonical())
@@ -1267,12 +1567,22 @@ impl<'a> Renderer<'a> {
             (Aspect::Unit, AVal::Unit(..)) => {
                 let first = fis.iter().map(|i| facts[*i].id).min();
                 let ui = first
-                    .and_then(|fid| self.inst.and_then(|inst| inst.fact(fid).unit.as_ref().and_then(|u| inst.units.get_index_of(u))))
+                    .and_then(|fid| {
+                        self.inst.and_then(|inst| {
+                            inst.fact(fid)
+                                .unit
+                                .as_ref()
+                                .and_then(|u| inst.units.get_index_of(u))
+                        })
+                    })
                     .unwrap_or(0);
                 format!("{:05}", ui)
             }
             (Aspect::Entity, AVal::Entity(s, i)) => format!("{}#{}", s, i),
-            (Aspect::Dim(_), AVal::QName(q)) => self.dts.label(q, None, Some("en")).unwrap_or_else(|| q.lexical()),
+            (Aspect::Dim(_), AVal::QName(q)) => self
+                .dts
+                .label(q, None, Some("en"))
+                .unwrap_or_else(|| q.lexical()),
             (Aspect::Dim(_), AVal::Typed(k, _)) => k.rsplit('|').next().unwrap_or("").to_string(),
             _ => String::new(),
         }
@@ -1280,10 +1590,17 @@ impl<'a> Renderer<'a> {
 }
 
 fn typed_from_xnode(nd: &crossfoot_xpath::xml::tree::NodeRef) -> AVal {
-    let name = nd.name().map(|q| xp::cq(&q)).unwrap_or_else(|| QName::new("", ""));
+    let name = nd
+        .name()
+        .map(|q| xp::cq(&q))
+        .unwrap_or_else(|| QName::new("", ""));
     let text = nd.string_value();
     let key = format!("{}|{}", name.clark(), text.trim());
-    let p = if name.prefix.is_empty() { "t".to_string() } else { name.prefix.to_string() };
+    let p = if name.prefix.is_empty() {
+        "t".to_string()
+    } else {
+        name.prefix.to_string()
+    };
     let mut xml = format!("<{}:{} xmlns:{}=\"", p, name.local, p);
     crossfoot_core::xml::escape_attr(&name.ns, &mut xml);
     xml.push_str("\">");
@@ -1342,11 +1659,23 @@ fn own_dims(n: &SNode) -> BTreeSet<QName> {
 
 /// Siblings that do not cover a defaulted dimension covered by another sibling get it as a
 /// deemed-defaulted (empty) constraint.
-fn deem_defaults(nodes: &mut [SNode], inherited: &BTreeSet<QName>, defaults: &BTreeMap<QName, QName>) {
-    let union: BTreeSet<QName> = nodes.iter().flat_map(own_dims).filter(|d| defaults.contains_key(d)).collect();
+fn deem_defaults(
+    nodes: &mut [SNode],
+    inherited: &BTreeSet<QName>,
+    defaults: &BTreeMap<QName, QName>,
+) {
+    let union: BTreeSet<QName> = nodes
+        .iter()
+        .flat_map(own_dims)
+        .filter(|d| defaults.contains_key(d))
+        .collect();
     for n in nodes.iter_mut() {
         let own = own_dims(n);
-        let missing: Vec<QName> = union.iter().filter(|d| !own.contains(*d) && !inherited.contains(*d)).cloned().collect();
+        let missing: Vec<QName> = union
+            .iter()
+            .filter(|d| !own.contains(*d) && !inherited.contains(*d))
+            .cloned()
+            .collect();
         for d in missing {
             n.untagged_mut().push((Aspect::Dim(d), AVal::Absent));
         }
@@ -1370,7 +1699,10 @@ fn add_rollups(n: &mut SNode, pco: &str) {
         add_rollups(c, pco);
     }
     if !n.children.is_empty() && !n.is_abstract && !n.rollup {
-        let roll = SNode { rollup: true, ..Default::default() };
+        let roll = SNode {
+            rollup: true,
+            ..Default::default()
+        };
         if pco == "children-first" {
             n.children.push(roll);
         } else {
@@ -1383,7 +1715,10 @@ fn add_rollups(n: &mut SNode, pco: &str) {
 fn pad(n: &mut SNode, depth: usize, level: usize) {
     if n.children.is_empty() {
         if level < depth {
-            let mut r = SNode { rollup: true, ..Default::default() };
+            let mut r = SNode {
+                rollup: true,
+                ..Default::default()
+            };
             pad(&mut r, depth, level + 1);
             n.children.push(r);
         }
@@ -1396,6 +1731,7 @@ fn pad(n: &mut SNode, depth: usize, level: usize) {
 
 /// Lay out the breakdowns of one axis: header rows per breakdown group and the leaf paths.
 fn lay_breakdowns<'n>(
+    defaults: &BTreeMap<QName, QName>,
     trees: &[&'n Vec<SNode>],
     depths: &[usize],
     i: usize,
@@ -1409,7 +1745,7 @@ fn lay_breakdowns<'n>(
     }
     let mut total = 0;
     for n in trees[i].iter() {
-        total += lay_node(trees, depths, i, n, 0, groups, path, leaves);
+        total += lay_node(defaults, trees, depths, i, n, 0, groups, path, leaves);
     }
     if trees[i].is_empty() {
         // a breakdown without nodes contributes no leaves
@@ -1420,6 +1756,7 @@ fn lay_breakdowns<'n>(
 
 #[allow(clippy::too_many_arguments)]
 fn lay_node<'n>(
+    defaults: &BTreeMap<QName, QName>,
     trees: &[&'n Vec<SNode>],
     depths: &[usize],
     i: usize,
@@ -1438,11 +1775,21 @@ fn lay_node<'n>(
     };
     path.push(n);
     let span = if n.children.is_empty() {
-        lay_breakdowns(trees, depths, i + 1, groups, path, leaves)
+        lay_breakdowns(defaults, trees, depths, i + 1, groups, path, leaves)
     } else {
         let mut s = 0;
         for c in &n.children {
-            s += lay_node(trees, depths, i, c, level + 1, groups, path, leaves);
+            s += lay_node(
+                defaults,
+                trees,
+                depths,
+                i,
+                c,
+                level + 1,
+                groups,
+                path,
+                leaves,
+            );
         }
         s
     };
@@ -1454,7 +1801,7 @@ fn lay_node<'n>(
         if !n.rollup {
             cell.labels = n.labels.clone();
         }
-        cell.constraints = header_constraints(n, &DEFAULTS.with(|d| d.borrow().clone()));
+        cell.constraints = header_constraints(n, defaults);
     }
     span
 }
@@ -1469,7 +1816,7 @@ fn tag_order(t: &Option<String>) -> u8 {
 }
 
 fn header_constraints(n: &SNode, defaults: &BTreeMap<QName, QName>) -> Vec<Constraint> {
-    let mut sets: Vec<&(Option<String>, Vec<(Aspect, AVal)>)> = n.sets.iter().collect();
+    let mut sets: Vec<&RuleSet> = n.sets.iter().collect();
     sets.sort_by_key(|(t, _)| tag_order(t));
     let mut out = Vec::new();
     for (tag, vals) in sets {
@@ -1477,13 +1824,18 @@ fn header_constraints(n: &SNode, defaults: &BTreeMap<QName, QName>) -> Vec<Const
         vals.sort_by_key(|(a, _)| a.sort_key());
         for (a, v) in vals {
             let value = match (a, v) {
-                (Aspect::Dim(d), AVal::QName(m)) if defaults.get(d) == Some(m) => ConstraintValue::Empty,
+                (Aspect::Dim(d), AVal::QName(m)) if defaults.get(d) == Some(m) => {
+                    ConstraintValue::Empty
+                }
                 _ => v.constraint_value(),
             };
-            out.push(Constraint { tag: tag.clone(), aspect: a.name(), value });
+            out.push(Constraint {
+                tag: tag.clone(),
+                aspect: a.name(),
+                value,
+            });
         }
     }
-    let _ = n.covers();
     out
 }
 
@@ -1505,7 +1857,13 @@ impl Network {
         for &id in rels {
             let r = dts.rel(id);
             if let (Endpoint::Concept(f), Endpoint::Concept(t)) = (&r.from, &r.to) {
-                nets.insert(format!("{}|{}|{}|{}", r.arcrole, r.link_role, r.link_name.clark(), r.arc_name.clark()));
+                nets.insert(format!(
+                    "{}|{}|{}|{}",
+                    r.arcrole,
+                    r.link_role,
+                    r.link_name.clark(),
+                    r.arc_name.clark()
+                ));
                 let o: f64 = r.order.to_string().parse().unwrap_or(1.0);
                 kids.entry(f.clone()).or_default().push((t.clone(), id, o));
                 tos.entry(t.clone()).or_default().push(f.clone());
@@ -1521,7 +1879,12 @@ impl Network {
                 (k, v.into_iter().map(|(q, r, _)| (q, r)).collect())
             })
             .collect();
-        Network { kids, tos, order, networks: nets.len() }
+        Network {
+            kids,
+            tos,
+            order,
+            networks: nets.len(),
+        }
     }
     fn children(&self, q: &QName) -> Vec<(QName, RelId)> {
         self.kids.get(q).cloned().unwrap_or_default()
@@ -1539,7 +1902,11 @@ impl Network {
         self.kids.contains_key(q) && !self.tos.contains_key(q)
     }
     fn roots(&self) -> Vec<(QName, Option<RelId>)> {
-        self.order.iter().filter(|q| !self.tos.contains_key(*q)).map(|q| (q.clone(), None)).collect()
+        self.order
+            .iter()
+            .filter(|q| !self.tos.contains_key(*q))
+            .map(|q| (q.clone(), None))
+            .collect()
     }
 }
 
@@ -1557,12 +1924,25 @@ pub struct DimTreeNode {
 
 impl DimTree {
     fn new(dts: &Dts, dim: &QName, linkrole: Option<&str>) -> DimTree {
-        let mut t = DimTree { nodes: vec![DimTreeNode { qname: dim.clone(), usable: false, children: Vec::new() }] };
+        let mut t = DimTree {
+            nodes: vec![DimTreeNode {
+                qname: dim.clone(),
+                usable: false,
+                children: Vec::new(),
+            }],
+        };
         let from = Endpoint::Concept(dim.clone());
         let lr = linkrole.unwrap_or(crossfoot_core::role::LINK);
-        let mut rels: Vec<RelId> =
-            dts.from_rels(&from, crossfoot_core::arcrole::DIMENSION_DOMAIN, Some(lr)).map(|(id, _)| id).collect();
-        rels.sort_by(|a, b| dts.rel(*a).order.partial_cmp(&dts.rel(*b).order).unwrap_or(std::cmp::Ordering::Equal));
+        let mut rels: Vec<RelId> = dts
+            .from_rels(&from, crossfoot_core::arcrole::DIMENSION_DOMAIN, Some(lr))
+            .map(|(id, _)| id)
+            .collect();
+        rels.sort_by(|a, b| {
+            dts.rel(*a)
+                .order
+                .partial_cmp(&dts.rel(*b).order)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         for id in rels {
             t.add(dts, 0, id, 0);
         }
@@ -1572,23 +1952,157 @@ impl DimTree {
         let r = dts.rel(rel);
         let Endpoint::Concept(q) = &r.to else { return };
         let an = dts.arc_node(rel);
-        let usable = !matches!(an.attr(crossfoot_core::ns::XBRLDT, "usable").map(|s| s.trim()), Some("false") | Some("0"));
+        let usable = !matches!(
+            an.attr(crossfoot_core::ns::XBRLDT, "usable")
+                .map(|s| s.trim()),
+            Some("false") | Some("0")
+        );
         let idx = self.nodes.len();
-        self.nodes.push(DimTreeNode { qname: q.clone(), usable, children: Vec::new() });
+        self.nodes.push(DimTreeNode {
+            qname: q.clone(),
+            usable,
+            children: Vec::new(),
+        });
         self.nodes[parent].children.push(idx);
         if depth > 32 {
             return;
         }
-        let target = an.attr(crossfoot_core::ns::XBRLDT, "targetRole").map(|s| s.trim().to_string()).unwrap_or_else(|| r.link_role.to_string());
+        let target = an
+            .attr(crossfoot_core::ns::XBRLDT, "targetRole")
+            .map(|s| s.trim().to_string())
+            .unwrap_or_else(|| r.link_role.to_string());
         let from = Endpoint::Concept(q.clone());
-        let mut rels: Vec<RelId> =
-            dts.from_rels(&from, crossfoot_core::arcrole::DOMAIN_MEMBER, Some(&target)).map(|(id, _)| id).collect();
-        rels.sort_by(|a, b| dts.rel(*a).order.partial_cmp(&dts.rel(*b).order).unwrap_or(std::cmp::Ordering::Equal));
+        let mut rels: Vec<RelId> = dts
+            .from_rels(&from, crossfoot_core::arcrole::DOMAIN_MEMBER, Some(&target))
+            .map(|(id, _)| id)
+            .collect();
+        rels.sort_by(|a, b| {
+            dts.rel(*a)
+                .order
+                .partial_cmp(&dts.rel(*b).order)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         for id in rels {
             self.add(dts, idx, id, depth + 1);
         }
     }
     fn find(&self, q: &QName) -> Option<usize> {
         (1..self.nodes.len()).find(|&i| self.nodes[i].qname == *q)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rule(dim: &str, member: &str, children: Vec<SNode>) -> SNode {
+        SNode {
+            sets: vec![(
+                None,
+                vec![(
+                    Aspect::Dim(QName::new("urn:t", dim)),
+                    AVal::QName(QName::new("urn:t", member)),
+                )],
+            )],
+            children,
+            ..Default::default()
+        }
+    }
+
+    fn lay(trees: &[&Vec<SNode>]) -> (Vec<HeaderGroup>, usize) {
+        let depths: Vec<usize> = trees
+            .iter()
+            .map(|t| t.iter().map(|n| n.depth()).max().unwrap_or(0))
+            .collect();
+        let mut groups: Vec<HeaderGroup> = depths
+            .iter()
+            .map(|d| HeaderGroup {
+                label: None,
+                rows: (0..*d).map(|_| HeaderRow::default()).collect(),
+            })
+            .collect();
+        let mut leaves = Vec::new();
+        let defaults = BTreeMap::new();
+        let n = lay_breakdowns(
+            &defaults,
+            trees,
+            &depths,
+            0,
+            &mut groups,
+            &mut Vec::new(),
+            &mut leaves,
+        );
+        assert_eq!(n, leaves.len());
+        (groups, n)
+    }
+
+    #[test]
+    fn rollups_and_spans() {
+        // d1 (non-abstract) with children d2, d3; parent-first puts the roll-up first
+        let mut tree = vec![
+            rule(
+                "D",
+                "d1",
+                vec![rule("D", "d2", vec![]), rule("D", "d3", vec![])],
+            ),
+            rule("D", "d4", vec![]),
+        ];
+        for n in tree.iter_mut() {
+            add_rollups(n, "parent-first");
+        }
+        let depth = tree.iter().map(|n| n.depth()).max().unwrap();
+        for n in tree.iter_mut() {
+            pad(n, depth, 1);
+        }
+        let (groups, leaves) = lay(&[&tree]);
+        assert_eq!(leaves, 4);
+        let r0: Vec<usize> = groups[0].rows[0].cells.iter().map(|c| c.span).collect();
+        assert_eq!(r0, vec![3, 1]);
+        let r1: Vec<(usize, bool)> = groups[0].rows[1]
+            .cells
+            .iter()
+            .map(|c| (c.span, c.rollup))
+            .collect();
+        assert_eq!(r1, vec![(1, true), (1, false), (1, false), (1, true)]);
+    }
+
+    #[test]
+    fn cartesian_product_repeats_second_breakdown() {
+        let a = vec![rule("A", "a1", vec![]), rule("A", "a2", vec![])];
+        let b = vec![
+            rule("B", "b1", vec![]),
+            rule("B", "b2", vec![]),
+            rule("B", "b3", vec![]),
+        ];
+        let (groups, leaves) = lay(&[&a, &b]);
+        assert_eq!(leaves, 6);
+        assert_eq!(
+            groups[0].rows[0]
+                .cells
+                .iter()
+                .map(|c| c.span)
+                .collect::<Vec<_>>(),
+            vec![3, 3]
+        );
+        assert_eq!(groups[1].rows[0].cells.len(), 6);
+    }
+
+    #[test]
+    fn deemed_defaults_on_siblings() {
+        let mut defaults = BTreeMap::new();
+        defaults.insert(QName::new("urn:t", "E"), QName::new("urn:t", "e0"));
+        let mut nodes = vec![
+            SNode {
+                rollup: true,
+                ..Default::default()
+            },
+            rule("E", "e1", vec![]),
+        ];
+        deem_defaults(&mut nodes, &BTreeSet::new(), &defaults);
+        assert_eq!(
+            nodes[0].untagged().unwrap(),
+            &vec![(Aspect::Dim(QName::new("urn:t", "E")), AVal::Absent)]
+        );
+        assert_eq!(nodes[1].untagged().unwrap().len(), 1);
     }
 }

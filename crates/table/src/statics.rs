@@ -42,7 +42,12 @@ fn is_table(e: &Option<(String, String)>, locals: &[&str]) -> bool {
     matches!(e, Some((ns, l)) if ns == TABLE_NS && locals.contains(&l.as_str()))
 }
 
-const DEF_NODES: &[&str] = &["ruleNode", "conceptRelationshipNode", "dimensionRelationshipNode", "aspectNode"];
+const DEF_NODES: &[&str] = &[
+    "ruleNode",
+    "conceptRelationshipNode",
+    "dimensionRelationshipNode",
+    "aspectNode",
+];
 
 fn is_filter(e: &Option<(String, String)>) -> bool {
     matches!(e, Some((ns, _)) if FILTER_NS.contains(&ns.as_str()))
@@ -58,7 +63,10 @@ pub fn rule_aspects(n: Node<'_>) -> Vec<Aspect> {
             "period" => Aspect::Period,
             "unit" => Aspect::Unit,
             "explicitDimension" | "typedDimension" => {
-                match r.att("dimension").and_then(|d| r.resolve_qname(d.trim(), true)) {
+                match r
+                    .att("dimension")
+                    .and_then(|d| r.resolve_qname(d.trim(), true))
+                {
                     Some(q) => Aspect::Dim(q),
                     None => continue,
                 }
@@ -80,7 +88,9 @@ pub fn rule_aspects(n: Node<'_>) -> Vec<Aspect> {
 /// Aspects a definition node covers.
 pub fn node_aspects(dts: &Dts, m: &Model, r: ResourceId) -> BTreeSet<Aspect> {
     let mut out = BTreeSet::new();
-    let Some(dn) = m.nodes.get(&r) else { return out };
+    let Some(dn) = m.nodes.get(&r) else {
+        return out;
+    };
     let n = dts.resource_node(r);
     match dn.kind {
         DefKind::Rule => {
@@ -93,7 +103,10 @@ pub fn node_aspects(dts: &Dts, m: &Model, r: ResourceId) -> BTreeSet<Aspect> {
             out.insert(Aspect::Concept);
         }
         DefKind::DimRel => {
-            if let Some(q) = n.first_element_named(TABLE_NS, "dimension").and_then(|c| c.resolve_qname(c.string_value().trim(), true)) {
+            if let Some(q) = n
+                .first_element_named(TABLE_NS, "dimension")
+                .and_then(|c| c.resolve_qname(c.string_value().trim(), true))
+            {
                 out.insert(Aspect::Dim(q));
             }
         }
@@ -157,41 +170,79 @@ fn check_rules(dts: &Dts, n: Node<'_>, diags: &mut Vec<Diagnostic>) {
         *seen.entry(a).or_default() += 1;
     }
     if seen.values().any(|c| *c > 1) {
-        diags.push(Diagnostic::error("xbrlte:multipleValuesForAspect", "a rule set has several rules for one aspect").at(n));
+        diags.push(
+            Diagnostic::error(
+                "xbrlte:multipleValuesForAspect",
+                "a rule set has several rules for one aspect",
+            )
+            .at(n),
+        );
     }
     for r in n.elements() {
         if r.ns() == TABLE_NS && r.local() == "ruleSet" {
             continue;
         }
         if r.ns() != FORMULA_NS {
-            diags.push(Diagnostic::error("xbrlte:unrecognisedAspectRule", format!("unrecognised aspect rule {}", r.name())).at(r));
+            diags.push(
+                Diagnostic::error(
+                    "xbrlte:unrecognisedAspectRule",
+                    format!("unrecognised aspect rule {}", r.name()),
+                )
+                .at(r),
+            );
             continue;
         }
         let incomplete = match r.local() {
             "concept" => {
-                r.first_element_named(FORMULA_NS, "qname").is_none() && r.first_element_named(FORMULA_NS, "qnameExpression").is_none()
+                r.first_element_named(FORMULA_NS, "qname").is_none()
+                    && r.first_element_named(FORMULA_NS, "qnameExpression")
+                        .is_none()
             }
             "explicitDimension" => {
-                r.first_element_named(FORMULA_NS, "member").is_none() && r.first_element_named(FORMULA_NS, "omit").is_none()
+                r.first_element_named(FORMULA_NS, "member").is_none()
+                    && r.first_element_named(FORMULA_NS, "omit").is_none()
             }
-            "typedDimension" => !r.elements().any(|c| matches!(c.local(), "xpath" | "value" | "omit")),
-            "period" => !r.elements().any(|c| matches!(c.local(), "forever" | "instant" | "duration")),
+            "typedDimension" => !r
+                .elements()
+                .any(|c| matches!(c.local(), "xpath" | "value" | "omit")),
+            "period" => !r
+                .elements()
+                .any(|c| matches!(c.local(), "forever" | "instant" | "duration")),
             "entityIdentifier" => r.att("scheme").is_none() || r.att("value").is_none(),
             "unit" => {
-                !r.elements().any(|c| matches!(c.local(), "multiplyBy" | "divideBy"))
+                !r.elements()
+                    .any(|c| matches!(c.local(), "multiplyBy" | "divideBy"))
                     && !matches!(r.att("augment").map(|s| s.trim()), Some("true") | Some("1"))
             }
             _ => false,
         };
         if incomplete {
-            diags.push(Diagnostic::error("xbrlte:incompleteAspectRule", format!("incomplete {} rule", r.local())).at(r));
+            diags.push(
+                Diagnostic::error(
+                    "xbrlte:incompleteAspectRule",
+                    format!("incomplete {} rule", r.local()),
+                )
+                .at(r),
+            );
         }
         match r.local() {
             "concept" => {
-                if let Some(q) = r.first_element_named(FORMULA_NS, "qname").and_then(|c| c.resolve_qname(c.string_value().trim(), true)) {
-                    let ok = dts.concept(&q).map(|c| c.kind == ConceptKind::Item).unwrap_or(false);
+                if let Some(q) = r
+                    .first_element_named(FORMULA_NS, "qname")
+                    .and_then(|c| c.resolve_qname(c.string_value().trim(), true))
+                {
+                    let ok = dts
+                        .concept(&q)
+                        .map(|c| c.kind == ConceptKind::Item)
+                        .unwrap_or(false);
                     if !ok {
-                        diags.push(Diagnostic::error("xbrlte:invalidQNameAspectValue", format!("{} is not a primary item", q)).at(r));
+                        diags.push(
+                            Diagnostic::error(
+                                "xbrlte:invalidQNameAspectValue",
+                                format!("{} is not a primary item", q),
+                            )
+                            .at(r),
+                        );
                     }
                 }
             }
@@ -201,16 +252,32 @@ fn check_rules(dts: &Dts, n: Node<'_>, diags: &mut Vec<Diagnostic>) {
                     .and_then(|m| m.first_element_named(FORMULA_NS, "qname"))
                     .and_then(|c| c.resolve_qname(c.string_value().trim(), true))
                 {
-                    let ok = dts.concept(&q).map(|c| c.kind == ConceptKind::Item).unwrap_or(false);
+                    let ok = dts
+                        .concept(&q)
+                        .map(|c| c.kind == ConceptKind::Item)
+                        .unwrap_or(false);
                     if !ok {
-                        diags.push(Diagnostic::error("xbrlte:invalidQNameAspectValue", format!("{} is not a domain member", q)).at(r));
+                        diags.push(
+                            Diagnostic::error(
+                                "xbrlte:invalidQNameAspectValue",
+                                format!("{} is not a domain member", q),
+                            )
+                            .at(r),
+                        );
                     }
                 }
             }
-            "occFragments" => {
-                if r.elements().any(|c| &*c.name().ns == crossfoot_core::ns::XBRLDI) {
-                    diags.push(Diagnostic::error("xbrlfe:badSubsequentOCCValue", "OCC fragment holds dimension content").at(r));
-                }
+            "occFragments"
+                if r.elements()
+                    .any(|c| &*c.name().ns == crossfoot_core::ns::XBRLDI) =>
+            {
+                diags.push(
+                    Diagnostic::error(
+                        "xbrlfe:badSubsequentOCCValue",
+                        "OCC fragment holds dimension content",
+                    )
+                    .at(r),
+                );
             }
             _ => {}
         }
@@ -241,19 +308,32 @@ pub fn validate(dts: &Dts) -> Vec<Diagnostic> {
         let f = el_of(dts, &r.from);
         let t = el_of(dts, &r.to);
         if !is_table(&f, src) {
-            diags.push(Diagnostic::error(&format!("xbrlte:{}SourceError", name), format!("{} arc from {:?}", name, f)));
+            diags.push(Diagnostic::error(
+                &format!("xbrlte:{}SourceError", name),
+                format!("{} arc from {:?}", name, f),
+            ));
             continue;
         }
         let tgt_ok = match tgt {
             Some(t_locals) => is_table(&t, t_locals),
-            None if name == "tableParameter" => matches!(&t, Some((ns, l)) if ns == VARIABLE_NS && l == "parameter"),
+            None if name == "tableParameter" => {
+                matches!(&t, Some((ns, l)) if ns == VARIABLE_NS && l == "parameter")
+            }
             None => is_filter(&t),
         };
         if !tgt_ok {
-            diags.push(Diagnostic::error(&format!("xbrlte:{}TargetError", name), format!("{} arc to {:?}", name, t)));
+            diags.push(Diagnostic::error(
+                &format!("xbrlte:{}TargetError", name),
+                format!("{} arc to {:?}", name, t),
+            ));
             continue;
         }
-        if name == "definitionNodeSubtree" && is_table(&f, &["conceptRelationshipNode", "dimensionRelationshipNode"]) {
+        if name == "definitionNodeSubtree"
+            && is_table(
+                &f,
+                &["conceptRelationshipNode", "dimensionRelationshipNode"],
+            )
+        {
             diags.push(Diagnostic::error(
                 "xbrlte:prohibitedDefinitionNodeSubtreeSourceError",
                 "relationship nodes cannot have definition node subtrees",
@@ -269,7 +349,10 @@ pub fn validate(dts: &Dts) -> Vec<Diagnostic> {
         let mut names = BTreeSet::new();
         for (q, _) in &t.params {
             if !names.insert(q.clone()) {
-                diags.push(Diagnostic::error("xbrlte:tableParameterNameClash", format!("parameter name {} used twice", q)));
+                diags.push(Diagnostic::error(
+                    "xbrlte:tableParameterNameClash",
+                    format!("parameter name {} used twice", q),
+                ));
             }
         }
     }
@@ -283,17 +366,41 @@ pub fn validate(dts: &Dts) -> Vec<Diagnostic> {
         match dn.kind {
             DefKind::Rule => {
                 if dn.is_abstract && dn.children.is_empty() {
-                    diags.push(Diagnostic::error("xbrlte:abstractRuleNodeNoChildren", "abstract rule node without children").at(n));
+                    diags.push(
+                        Diagnostic::error(
+                            "xbrlte:abstractRuleNodeNoChildren",
+                            "abstract rule node without children",
+                        )
+                        .at(n),
+                    );
                 }
                 if dn.merge {
                     if !dn.is_abstract {
-                        diags.push(Diagnostic::error("xbrlte:nonAbstractMergedRuleNode", "merged rule node is not abstract").at(n));
+                        diags.push(
+                            Diagnostic::error(
+                                "xbrlte:nonAbstractMergedRuleNode",
+                                "merged rule node is not abstract",
+                            )
+                            .at(n),
+                        );
                     }
                     if n.first_element_named(TABLE_NS, "ruleSet").is_some() {
-                        diags.push(Diagnostic::error("xbrlte:mergedRuleNodeWithTaggedRuleSet", "merged rule node with rule sets").at(n));
+                        diags.push(
+                            Diagnostic::error(
+                                "xbrlte:mergedRuleNodeWithTaggedRuleSet",
+                                "merged rule node with rule sets",
+                            )
+                            .at(n),
+                        );
                     }
                     if has_labels {
-                        diags.push(Diagnostic::error("xbrlte:invalidUseOfLabel", "merged rule node with a label").at(n));
+                        diags.push(
+                            Diagnostic::error(
+                                "xbrlte:invalidUseOfLabel",
+                                "merged rule node with a label",
+                            )
+                            .at(n),
+                        );
                     }
                 }
                 check_rules(dts, n, &mut diags);
@@ -302,25 +409,47 @@ pub fn validate(dts: &Dts) -> Vec<Diagnostic> {
                 for rs in n.elements_named(TABLE_NS, "ruleSet") {
                     let tag = rs.att("tag").unwrap_or("").trim().to_string();
                     if !tags.insert(tag) {
-                        diags.push(Diagnostic::error("xbrlte:duplicateTag", "two rule sets with the same tag").at(rs));
+                        diags.push(
+                            Diagnostic::error(
+                                "xbrlte:duplicateTag",
+                                "two rule sets with the same tag",
+                            )
+                            .at(rs),
+                        );
                     }
                     check_rules(dts, rs, &mut diags);
                     set_aspects.push(rule_aspects(rs).into_iter().collect());
                 }
                 if set_aspects.windows(2).any(|w| w[0] != w[1]) {
-                    diags.push(Diagnostic::error("xbrlte:constraintSetAspectMismatch", "rule sets constrain different aspects").at(n));
+                    diags.push(
+                        Diagnostic::error(
+                            "xbrlte:constraintSetAspectMismatch",
+                            "rule sets constrain different aspects",
+                        )
+                        .at(n),
+                    );
                 }
             }
             DefKind::ConceptRel | DefKind::DimRel => {
                 if has_labels {
-                    diags.push(Diagnostic::error("xbrlte:invalidUseOfLabel", "relationship node with a label").at(n));
+                    diags.push(
+                        Diagnostic::error(
+                            "xbrlte:invalidUseOfLabel",
+                            "relationship node with a label",
+                        )
+                        .at(n),
+                    );
                 }
-                let axis = n.first_element_named(TABLE_NS, "formulaAxis").map(|c| c.string_value().trim().to_string());
+                let axis = n
+                    .first_element_named(TABLE_NS, "formulaAxis")
+                    .map(|c| c.string_value().trim().to_string());
                 let gens = n
                     .first_element_named(TABLE_NS, "generations")
                     .and_then(|c| c.string_value().trim().parse::<i64>().ok());
                 if let (Some(a), Some(g)) = (axis.as_deref(), gens) {
-                    if matches!(a, "child" | "child-or-self" | "sibling" | "sibling-or-self") && g > 1 {
+                    if matches!(a, "child" | "child-or-self" | "sibling" | "sibling-or-self")
+                        && g > 1
+                    {
                         diags.push(Diagnostic::error(
                             "xbrlte:relationshipNodeTooManyGenerations",
                             format!("formula axis {} with generations {}", a, g),
@@ -330,7 +459,10 @@ pub fn validate(dts: &Dts) -> Vec<Diagnostic> {
             }
             DefKind::Aspect => {
                 if has_labels {
-                    diags.push(Diagnostic::error("xbrlte:invalidUseOfLabel", "aspect node with a label").at(n));
+                    diags.push(
+                        Diagnostic::error("xbrlte:invalidUseOfLabel", "aspect node with a label")
+                            .at(n),
+                    );
                 }
                 if let Some(ae) = n.first_element_named(TABLE_NS, "dimensionAspect") {
                     let ok = ae
@@ -338,7 +470,13 @@ pub fn validate(dts: &Dts) -> Vec<Diagnostic> {
                         .and_then(|q| dts.concept(&q).map(|c| c.kind == ConceptKind::Dimension))
                         .unwrap_or(false);
                     if !ok {
-                        diags.push(Diagnostic::error("xbrlte:invalidDimensionQNameOnAspectNode", "aspect node dimension is not a dimension").at(ae));
+                        diags.push(
+                            Diagnostic::error(
+                                "xbrlte:invalidDimensionQNameOnAspectNode",
+                                "aspect node dimension is not a dimension",
+                            )
+                            .at(ae),
+                        );
                     }
                 }
             }
@@ -362,11 +500,20 @@ pub fn validate(dts: &Dts) -> Vec<Diagnostic> {
             }
         }
         if clash {
-            diags.push(Diagnostic::error("xbrlte:aspectClashBetweenBreakdowns", "an aspect is covered by several breakdowns"));
+            diags.push(Diagnostic::error(
+                "xbrlte:aspectClashBetweenBreakdowns",
+                "an aspect is covered by several breakdowns",
+            ));
         }
-        let concept_filter = t.filters.iter().any(|(f, _)| &*dts.resource(*f).element.ns == "http://xbrl.org/2008/filter/concept");
+        let concept_filter = t
+            .filters
+            .iter()
+            .any(|(f, _)| &*dts.resource(*f).element.ns == "http://xbrl.org/2008/filter/concept");
         if !concept && !concept_filter && !t.breakdowns.is_empty() {
-            diags.push(Diagnostic::error("xbrlte:tableMissingConceptAspect", "no breakdown covers the concept aspect"));
+            diags.push(Diagnostic::error(
+                "xbrlte:tableMissingConceptAspect",
+                "no breakdown covers the concept aspect",
+            ));
         }
     }
     diags
