@@ -352,8 +352,17 @@ impl<'a> Renderer<'a> {
 
     fn body_cell(&self, z: &[&SNode], y: &[&SNode], x: &[&SNode], facts: &[FactInfo]) -> (BodyCell, usize, bool) {
         let mut tags: BTreeSet<String> = BTreeSet::new();
-        for n in z.iter().chain(y).chain(x) {
-            tags.extend(n.tag_selectors.iter().cloned());
+        for path in [z, y, x] {
+            let mut pt: BTreeSet<String> = BTreeSet::new();
+            for n in path {
+                let is_crn = n.defn.and_then(|d| self.model.nodes.get(&d)).map(|d| d.kind == DefKind::ConceptRel).unwrap_or(false);
+                if is_crn && !n.rollup {
+                    // period selectors from preferred labels do not inherit down a concept tree
+                    pt.retain(|t| t != "table.periodStart" && t != "table.periodEnd");
+                }
+                pt.extend(n.tag_selectors.iter().cloned());
+            }
+            tags.extend(pt);
         }
         let period_tags: BTreeSet<String> =
             tags.iter().filter(|t| *t == "table.periodStart" || *t == "table.periodEnd").cloned().collect();
