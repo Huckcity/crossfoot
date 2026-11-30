@@ -96,22 +96,13 @@ impl StdResolver {
         name: &str,
         bytes: &[u8],
     ) -> Result<Vec<String>, ResolveError> {
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
-            .map_err(|e| ResolveError::Io(e.to_string()))?;
+        let entries = read_zip_entries(bytes)?;
         let base = format!("pkg://{}/", name.replace(['/', '\\', ':'], "_"));
         let mut catalog: Option<(String, Vec<u8>)> = None;
         let mut tpx: Option<(String, Vec<u8>)> = None;
-        for i in 0..zip.len() {
-            let mut f = zip
-                .by_index(i)
-                .map_err(|e| ResolveError::Io(e.to_string()))?;
-            if f.is_dir() {
-                continue;
-            }
-            let path = f.name().replace('\\', "/");
-            let mut buf = Vec::new();
-            f.read_to_end(&mut buf)
-                .map_err(|e| ResolveError::Io(e.to_string()))?;
+        for (name, buf) in entries {
+            // '#' and '%' in member names would otherwise read as a fragment / escape
+            let path = name.replace('\\', "/").replace('%', "%25").replace('#', "%23");
             if path.ends_with("META-INF/catalog.xml") {
                 catalog = Some((path.clone(), buf.clone()));
             } else if path.ends_with("META-INF/taxonomyPackage.xml") {
@@ -373,4 +364,46 @@ impl Resolver for Overlay {
         }
         self.base.fetch(uri)
     }
+}
+
+/// Every file in a zip as (name, bytes). Falls back to reading local file headers in order
+/// when the central directory is missing or unreadable (some filing tools write such zips).
+pub fn read_zip_entries(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, ResolveError> {
+    let mut out = Vec::new();
+    if let Ok(mut zip) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) {
+        for i in 0..zip.len() {
+            let mut f = zip.by_index(i).map_err(|e| ResolveError::Io(e.to_string()))?;
+            if f.is_dir() {
+                continue;
+            }
+            let mut buf = Vec::new();
+            f.read_to_end(&mut buf).map_err(|e| ResolveError::Io(e.to_string()))?;
+            out.push((f.name().to_string(), buf));
+        }
+        if !out.is_empty() {
+            return Ok(out);
+        }
+    }
+    let mut cur = std::io::Cursor::new(bytes);
+    loop {
+        match zip::read::read_zipfile_from_stream(&mut cur) {
+            Ok(Some(mut f)) => {
+                if f.is_dir() {
+                    continue;
+                }
+                let name = f.name().to_string();
+                let mut buf = Vec::new();
+                f.read_to_end(&mut buf).map_err(|e| ResolveError::Io(e.to_string()))?;
+                out.push((name, buf));
+            }
+            Ok(None) => break,
+            Err(e) => {
+                if out.is_empty() {
+                    return Err(ResolveError::Io(e.to_string()));
+                }
+                break;
+            }
+        }
+    }
+    Ok(out)
 }

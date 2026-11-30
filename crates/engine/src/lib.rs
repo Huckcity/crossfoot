@@ -153,6 +153,8 @@ impl Engine {
         let mut overlay = crossfoot_core::resolve::Overlay::new(self.resolver.clone());
         let mut diags = Vec::new();
         let mut docs: Vec<String> = Vec::new();
+        // documents of plain zips: each one is a separate report
+        let mut separate: Vec<String> = Vec::new();
         for e in entries {
             let l = e.to_ascii_lowercase();
             if !(l.ends_with(".zip") || l.ends_with(".xbri") || l.ends_with(".xbr")) {
@@ -184,12 +186,34 @@ impl Engine {
                 .into_iter()
                 .filter(|u| !before.contains(u))
                 .collect();
-            docs.extend(package_reports(&added));
-            if !added.iter().any(|u| u.contains("/reports/")) {
+            let reports = package_reports(&added);
+            if !reports.is_empty() {
+                docs.extend(reports);
+            } else if added.iter().any(|u| u.ends_with("META-INF/reportPackage.json")) {
                 diags.push(Diagnostic::error(
                     "rpe:missingReportsDirectory",
                     format!("{} has no reports directory", e),
                 ));
+            } else {
+                // A plain zip of filing documents (e.g. Companies House CIC accounts plus the
+                // CIC34 report): every Inline XBRL / XBRL document in it, as one set.
+                let mut plain: Vec<String> = added
+                    .iter()
+                    .filter(|u| {
+                        let l = u.to_ascii_lowercase();
+                        !l.contains("/meta-inf/")
+                            && [".html", ".xhtml", ".htm", ".xbrl"].iter().any(|x| l.ends_with(x))
+                    })
+                    .cloned()
+                    .collect();
+                plain.sort();
+                if plain.is_empty() {
+                    diags.push(Diagnostic::error(
+                        "rpe:missingReportsDirectory",
+                        format!("{} contains no reports", e),
+                    ));
+                }
+                separate.extend(plain);
             }
         }
         let sub = Engine {
@@ -197,7 +221,11 @@ impl Engine {
             cache: self.cache.clone(),
             rule_packs: self.rule_packs.clone(),
         };
-        let mut loaded = sub.load_plain(&docs);
+        let mut loaded = if separate.is_empty() {
+            sub.load_plain(&docs)
+        } else {
+            sub.load_separately(&separate)
+        };
         diags.append(&mut loaded.diags);
         loaded.diags = diags;
         loaded.entries = entries.to_vec();
@@ -209,6 +237,55 @@ impl Engine {
             })
             .cloned();
         loaded
+    }
+
+    /// Load several independent reports (each its own document set) over one DTS built from
+    /// all of their references.
+    fn load_separately(&self, docs: &[String]) -> Loaded {
+        let mut diags = Vec::new();
+        let mut instances = Vec::new();
+        let mut sets: Vec<crossfoot_inline::InlineSet> = Vec::new();
+        let mut refs: Vec<String> = Vec::new();
+        for d in docs {
+            let one = self.load_plain(std::slice::from_ref(d));
+            diags.extend(one.diags.into_iter().filter(|x| &*x.code != "xbrl.4.6:undeclaredElement"));
+            for inst in &one.instances {
+                for r in inst.schema_refs.iter().chain(inst.linkbase_refs.iter()) {
+                    if !refs.contains(&r.to_string()) {
+                        refs.push(r.to_string());
+                    }
+                }
+            }
+            instances.extend(one.instances);
+            if let Some(s) = one.inline {
+                sets.push(s);
+            }
+        }
+        let (dts, d2) = crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &Default::default());
+        for d in d2 {
+            if !diags.iter().any(|x| x.code == d.code && x.message == d.message) {
+                diags.push(d);
+            }
+        }
+        let inline = if sets.is_empty() {
+            None
+        } else {
+            let mut all = crossfoot_inline::InlineSet { instances: Vec::new(), diags: Vec::new() };
+            for s in sets {
+                all.instances.extend(s.instances);
+                all.diags.extend(s.diags);
+            }
+            Some(all)
+        };
+        Loaded {
+            entries: docs.to_vec(),
+            package: None,
+            kind: InputKind::Inline,
+            dts,
+            instances,
+            diags,
+            inline,
+        }
     }
 
     fn load_plain(&self, entries: &[String]) -> Loaded {
