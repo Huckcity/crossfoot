@@ -1,0 +1,13 @@
+[package]
+name = "crossfoot-tagger"
+description = "Auto-tagging of financial statements into Inline XBRL (Crossfoot)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+crossfoot-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true

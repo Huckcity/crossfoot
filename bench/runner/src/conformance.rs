@@ -1,0 +1,391 @@
+//! Conformance-suite runner: runs XBRL International (and ESEF/UK) conformance suites through
+//! the Crossfoot engine and scores them.
+//!
+//! Scores per suite:
+//!   verdict — expected valid ⇔ no error diagnostics
+//!   strict  — verdict, plus (when the variation names error codes) one expected code matched
+//!             by local name, plus (when it names an expected output instance) identical facts.
+//!
+//! usage: conformance <suite> [--filter S] [--limit N] [--threads N] [--fails N] [--json OUT]
+//!        conformance --list
+
+mod formula_check;
+
+use std::collections::BTreeMap;
+use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+use clap::Parser;
+use crossfoot::{default_resolver, CalcMode, Engine, ValidateOptions};
+use crossfoot_core::xml::{self, Node};
+use rayon::prelude::*;
+use serde::Serialize;
+
+struct Suite {
+    name: &'static str,
+    index: &'static str,
+    mode: &'static str,
+}
+
+const SUITES: &[Suite] = &[
+    Suite { name: "xbrl21", index: "XBRL-CONF-2025-07-16/XBRL-CONF-2025-07-16/xbrl.xml", mode: "xbrl21" },
+    Suite { name: "dimensions", index: "XBRL-XDT-CONF-2025-09-09/XBRL-XDT-CONF-2025-09-09/xdt.xml", mode: "dimensions" },
+    Suite { name: "inline", index: "inlineXBRL-1.1-conformanceSuite-2020-04-08/inlineXBRL-1.1-conformanceSuite-2020-04-08/index.xml", mode: "inline" },
+    Suite { name: "formula", index: "formula-conformance-2022-07-21/formula-conformance-2022-07-21/index.xml", mode: "formula" },
+    Suite { name: "table", index: "table-linkbase-conformance-2024-12-17/table-linkbase-conformance-2024-12-17/testcases-index.xml", mode: "table" },
+    Suite { name: "utr", index: "utr-structure-conf-cr-2013-11-18/conf/utr-structure/index.xml", mode: "utr" },
+    Suite { name: "esef", index: "esef_conformance_suite_2024/esef_conformance_suite_2024/index_inline_xbrl.xml", mode: "esef" },
+];
+
+#[derive(Parser)]
+struct Args {
+    suite: Option<String>,
+    #[arg(long)]
+    list: bool,
+    #[arg(long)]
+    filter: Option<String>,
+    #[arg(long, default_value_t = 0)]
+    limit: usize,
+    #[arg(long, default_value_t = 4)]
+    threads: usize,
+    /// Print this many failures.
+    #[arg(long, default_value_t = 25)]
+    fails: usize,
+    #[arg(long)]
+    json: Option<PathBuf>,
+    /// Root of the extracted suites.
+    #[arg(long, default_value = "bench/conformance/x")]
+    root: PathBuf,
+    /// Extra taxonomy cache dirs.
+    #[arg(long)]
+    cache: Vec<PathBuf>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct Variation {
+    testcase: String,
+    id: String,
+    name: String,
+    description: String,
+    /// Entry documents (readMeFirst), absolute URIs.
+    entries: Vec<String>,
+    expected_valid: bool,
+    expected_codes: Vec<String>,
+    /// Expected output instance (inline extraction / formula output).
+    expected_instance: Option<String>,
+    /// Raw `<result>` text for workstreams (assertion counts, table outputs).
+    result_xml: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct Outcome {
+    testcase: String,
+    id: String,
+    name: String,
+    expected_valid: bool,
+    expected_codes: Vec<String>,
+    got_codes: Vec<String>,
+    verdict_ok: bool,
+    strict_ok: bool,
+    note: String,
+    millis: u128,
+}
+
+fn local_of(code: &str) -> String {
+    code.rsplit(':').next().unwrap_or(code).trim().to_ascii_lowercase()
+}
+
+fn lenient_parse(path: &Path) -> Option<xml::Document> {
+    let bytes = std::fs::read(path).ok()?;
+    let uri = crossfoot_core::resolve::path_to_uri(path);
+    if let Ok(d) = xml::parse(&uri, &bytes, &Default::default()) {
+        return Some(d);
+    }
+    // indexes sometimes put a comment before the XML declaration
+    let s = String::from_utf8_lossy(&bytes).to_string();
+    let s = match s.find("<?xml ") {
+        Some(i) if i > 0 => {
+            let end = s[i..].find("?>").map(|e| i + e + 2).unwrap_or(i);
+            format!("{}{}", &s[..i], &s[end..])
+        }
+        _ => s,
+    };
+    xml::parse_str(&uri, &s).ok()
+}
+
+fn el_local<'a>(n: Node<'a>, local: &'a str) -> impl Iterator<Item = Node<'a>> + 'a {
+    n.elements().filter(move |c| c.local() == local)
+}
+
+/// Collect testcase file paths from an index (plain `testcases` or `documentation` style).
+fn testcase_files(index: &Path) -> Vec<PathBuf> {
+    let Some(doc) = lenient_parse(index) else { return vec![] };
+    let dir = index.parent().unwrap().to_path_buf();
+    let mut out = Vec::new();
+    let root = doc.document_element().unwrap();
+    for n in root.descendant_elements() {
+        if n.local() == "testcase" {
+            if let Some(u) = n.att("uri") {
+                // documentation-style: <testcases root='...'> parent supplies a root dir
+                let mut base = dir.clone();
+                if let Some(p) = n.parent_element() {
+                    if p.local() == "testcases" {
+                        if let Some(r) = p.att("root") {
+                            base = base.join(r);
+                        }
+                    }
+                }
+                let p = base.join(u);
+                // nested indexes
+                if let Some(d) = lenient_parse(&p) {
+                    if d.document_element().map(|r| r.local() == "testcases" || r.local() == "documentation").unwrap_or(false) {
+                        out.extend(testcase_files(&p));
+                        continue;
+                    }
+                }
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+fn variations(tc: &Path) -> Vec<Variation> {
+    let Some(doc) = lenient_parse(tc) else { return vec![] };
+    let root = doc.document_element().unwrap();
+    let dir = tc.parent().unwrap();
+    let tcname = tc.to_string_lossy().to_string();
+    let mut out = Vec::new();
+    for v in el_local(root, "variation") {
+        let id = v.att("id").unwrap_or("").to_string();
+        let name = v.att("name").unwrap_or("").to_string();
+        let description = el_local(v, "description").next().map(|d| d.string_value().trim().to_string()).unwrap_or_default();
+        let mut entries = Vec::new();
+        let mut all = Vec::new();
+        if let Some(data) = el_local(v, "data").next() {
+            for d in data.elements() {
+                let f = d.string_value().trim().to_string();
+                if f.is_empty() {
+                    continue;
+                }
+                let p = crossfoot_core::resolve::path_to_uri(&dir.join(&f));
+                let kind = d.local();
+                if !matches!(kind, "instance" | "xsd" | "schema" | "linkbase") {
+                    continue;
+                }
+                if d.att("readMeFirst").map(|x| x.trim() == "true").unwrap_or(false) {
+                    entries.push(p.clone());
+                }
+                all.push((kind.to_string(), p));
+            }
+        }
+        if entries.is_empty() {
+            // no readMeFirst: use instances, else schemas
+            let inst: Vec<String> = all.iter().filter(|(k, _)| k == "instance").map(|(_, p)| p.clone()).collect();
+            entries = if !inst.is_empty() { inst } else { all.iter().map(|(_, p)| p.clone()).collect() };
+        }
+        let result = el_local(v, "result").next();
+        let mut expected_valid = true;
+        let mut expected_codes = Vec::new();
+        let mut expected_instance = None;
+        let mut result_xml = String::new();
+        if let Some(r) = result {
+            result_xml = r.to_xml();
+            match r.att("expected").map(|s| s.trim()) {
+                Some("invalid") => expected_valid = false,
+                Some("valid") => expected_valid = true,
+                _ => {}
+            }
+            for e in el_local(r, "error") {
+                expected_codes.push(e.string_value().trim().to_string());
+                expected_valid = false;
+            }
+            for i in el_local(r, "instance") {
+                let f = i.string_value().trim().to_string();
+                if !f.is_empty() {
+                    expected_instance = Some(crossfoot_core::resolve::path_to_uri(&dir.join(f)));
+                }
+            }
+            if r.att("expected").is_none() && expected_codes.is_empty() {
+                expected_valid = true;
+            }
+        }
+        out.push(Variation { testcase: tcname.clone(), id, name, description, entries, expected_valid, expected_codes, expected_instance, result_xml });
+    }
+    out
+}
+
+fn options(mode: &str) -> ValidateOptions {
+    let mut o = ValidateOptions { calc: Some(CalcMode::Xbrl21), ..Default::default() };
+    match mode {
+        "formula" => o.formula = true,
+        "esef" => o.rules = vec!["esef".into()],
+        _ => {}
+    }
+    o
+}
+
+fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
+    let t0 = Instant::now();
+    let opts = options(mode);
+    let res = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        let loaded = engine.load(&v.entries);
+        let diags = engine.validate(&loaded, &opts);
+        let mut note = String::new();
+        let mut output_ok = true;
+        if let Some(exp) = &v.expected_instance {
+            if mode == "inline" {
+                let el = engine.load(&[exp.clone()]);
+                let a = engine.dump(&el, &[]).facts;
+                let b = engine.dump(&loaded, &[]).facts;
+                if a != b {
+                    output_ok = false;
+                    note = format!("output facts differ: expected {} got {}", a.len(), b.len());
+                }
+            }
+        }
+        if mode == "formula" {
+            let dir = std::path::Path::new(&v.testcase).parent().unwrap_or(std::path::Path::new("."));
+            if let Some((ok, n)) = formula_check::check(engine, &loaded, &v.result_xml, dir) {
+                if !ok {
+                    output_ok = false;
+                    note = n;
+                }
+            }
+        }
+        (diags, output_ok, note)
+    }));
+    let millis = t0.elapsed().as_millis();
+    match res {
+        Ok((diags, output_ok, note)) => {
+            let mut got: Vec<String> = diags.iter().filter(|d| d.is_error()).map(|d| d.code.to_string()).collect();
+            got.sort();
+            got.dedup();
+            let has_err = !got.is_empty();
+            let verdict_ok = has_err != v.expected_valid;
+            let code_ok = v.expected_codes.is_empty() || {
+                let gl: Vec<String> = got.iter().map(|c| local_of(c)).collect();
+                v.expected_codes.iter().any(|e| gl.contains(&local_of(e)))
+            };
+            let strict_ok = verdict_ok && code_ok && (v.expected_valid.then_some(output_ok).unwrap_or(true));
+            let mut note = note;
+            if !strict_ok && note.is_empty() {
+                note = diags.iter().filter(|d| d.is_error()).take(2).map(|d| d.to_string()).collect::<Vec<_>>().join(" | ");
+            }
+            Outcome {
+                testcase: v.testcase.clone(),
+                id: v.id.clone(),
+                name: v.name.clone(),
+                expected_valid: v.expected_valid,
+                expected_codes: v.expected_codes.clone(),
+                got_codes: got,
+                verdict_ok,
+                strict_ok,
+                note,
+                millis,
+            }
+        }
+        Err(p) => {
+            let msg = p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+            Outcome {
+                testcase: v.testcase.clone(),
+                id: v.id.clone(),
+                name: v.name.clone(),
+                expected_valid: v.expected_valid,
+                expected_codes: v.expected_codes.clone(),
+                got_codes: vec!["panic".into()],
+                verdict_ok: false,
+                strict_ok: false,
+                note: format!("panic: {}", msg),
+                millis,
+            }
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Report {
+    suite: String,
+    total: usize,
+    verdict_pass: usize,
+    strict_pass: usize,
+    seconds: f64,
+    by_area: BTreeMap<String, (usize, usize)>,
+    outcomes: Vec<Outcome>,
+}
+
+fn main() -> anyhow::Result<()> {
+    let args = Args::parse();
+    if args.list || args.suite.is_none() {
+        for s in SUITES {
+            println!("{:12} {}", s.name, s.index);
+        }
+        return Ok(());
+    }
+    let name = args.suite.clone().unwrap();
+    let suite = SUITES.iter().find(|s| s.name == name).ok_or_else(|| anyhow::anyhow!("unknown suite {}", name))?;
+    let index = args.root.join(suite.index);
+    let t0 = Instant::now();
+    let mut vars: Vec<Variation> = testcase_files(&index).iter().flat_map(|t| variations(t)).collect();
+    if let Some(f) = &args.filter {
+        vars.retain(|v| v.testcase.contains(f.as_str()) || v.id.contains(f.as_str()));
+    }
+    if args.limit > 0 {
+        vars.truncate(args.limit);
+    }
+    let resolver = default_resolver(&args.cache);
+    let engine = Arc::new(Engine::new(Arc::new(resolver)));
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(args.threads).stack_size(64 << 20).build()?;
+    let outcomes: Vec<Outcome> = pool.install(|| vars.par_iter().map(|v| run_one(&engine, v, suite.mode)).collect());
+    let total = outcomes.len();
+    let verdict_pass = outcomes.iter().filter(|o| o.verdict_ok).count();
+    let strict_pass = outcomes.iter().filter(|o| o.strict_ok).count();
+    let root_s = index.parent().unwrap().to_string_lossy().to_string();
+    let mut by_area: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for o in &outcomes {
+        let rel = o.testcase.strip_prefix(&root_s).unwrap_or(&o.testcase).trim_start_matches('/');
+        let area = rel.split('/').take(2).collect::<Vec<_>>().join("/");
+        let area = area.rsplit_once('/').map(|(a, _)| a.to_string()).unwrap_or(area);
+        let e = by_area.entry(area).or_default();
+        e.0 += 1;
+        if o.strict_ok {
+            e.1 += 1;
+        }
+    }
+    let mut fails: Vec<&Outcome> = outcomes.iter().filter(|o| !o.strict_ok).collect();
+    fails.sort_by(|a, b| a.testcase.cmp(&b.testcase).then(a.id.cmp(&b.id)));
+    for o in fails.iter().take(args.fails) {
+        let rel = o.testcase.strip_prefix(&root_s).unwrap_or(&o.testcase);
+        println!(
+            "FAIL {} {} [{}] expected {} {:?} got {:?} — {}",
+            rel,
+            o.id,
+            o.name,
+            if o.expected_valid { "valid" } else { "invalid" },
+            o.expected_codes,
+            o.got_codes,
+            o.note.chars().take(300).collect::<String>()
+        );
+    }
+    for (a, (n, p)) in &by_area {
+        println!("  {:60} {:4}/{:4}", a, p, n);
+    }
+    let secs = t0.elapsed().as_secs_f64();
+    println!(
+        "{{\"suite\":\"{}\",\"total\":{},\"verdict\":{},\"strict\":{},\"verdict_pct\":{:.2},\"strict_pct\":{:.2},\"seconds\":{:.1}}}",
+        name,
+        total,
+        verdict_pass,
+        strict_pass,
+        100.0 * verdict_pass as f64 / total.max(1) as f64,
+        100.0 * strict_pass as f64 / total.max(1) as f64,
+        secs
+    );
+    if let Some(p) = &args.json {
+        let r = Report { suite: name, total, verdict_pass, strict_pass, seconds: secs, by_area, outcomes };
+        std::fs::write(p, serde_json::to_string_pretty(&r)?)?;
+    }
+    Ok(())
+}

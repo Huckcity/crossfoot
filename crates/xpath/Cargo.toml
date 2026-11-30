@@ -1,0 +1,10 @@
+[package]
+name = "crossfoot-xpath"
+description = "XPath 2.0 engine for XBRL formula (Crossfoot)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+crossfoot-core.workspace = true

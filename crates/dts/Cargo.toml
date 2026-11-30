@@ -1,0 +1,12 @@
+[package]
+name = "crossfoot-dts"
+description = "XBRL 2.1 DTS discovery and taxonomy model (Crossfoot)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+crossfoot-core.workspace = true
+indexmap.workspace = true
+rayon.workspace = true

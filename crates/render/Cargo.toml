@@ -1,0 +1,12 @@
+[package]
+name = "crossfoot-render"
+description = "Financial statement rendering from presentation linkbases (Crossfoot)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+crossfoot-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

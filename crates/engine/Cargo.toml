@@ -1,0 +1,23 @@
+[package]
+name = "crossfoot"
+description = "Crossfoot XBRL engine: load, validate and convert XBRL and Inline XBRL"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+crossfoot-core.workspace = true
+crossfoot-dts.workspace = true
+crossfoot-instance.workspace = true
+crossfoot-dimensions.workspace = true
+crossfoot-inline.workspace = true
+crossfoot-calc.workspace = true
+crossfoot-formula.workspace = true
+crossfoot-table.workspace = true
+crossfoot-rules.workspace = true
+crossfoot-oim.workspace = true
+crossfoot-render.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rayon.workspace = true

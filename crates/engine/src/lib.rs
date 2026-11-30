@@ -1,0 +1,236 @@
+//! crossfoot: the engine facade. Load XBRL instances, Inline XBRL document sets or taxonomy
+//! entry points; validate them under the XBRL 2.1, Dimensions, Calculation, Inline XBRL and
+//! Formula specifications and filing-rule packs; dump and convert the result.
+//!
+//! **Orchestrator-owned.** Components plug in through their frozen contracts.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+pub use crossfoot_core as core;
+use crossfoot_core::resolve::DocCache;
+use crossfoot_core::{canonical, Diagnostic, DocKind, Dts, Instance, Resolver, StdResolver};
+
+pub use crossfoot_calc::CalcMode;
+
+#[derive(Clone, Debug)]
+pub struct ValidateOptions {
+    pub xbrl21: bool,
+    pub dimensions: bool,
+    pub calc: Option<CalcMode>,
+    pub inline: bool,
+    pub formula: bool,
+    /// Filing rule packs by name (`esef`, `uk`, `efm`).
+    pub rules: Vec<String>,
+}
+
+impl Default for ValidateOptions {
+    fn default() -> Self {
+        ValidateOptions { xbrl21: true, dimensions: true, calc: Some(CalcMode::Xbrl21), inline: true, formula: false, rules: vec![] }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum InputKind {
+    Instance,
+    Inline,
+    Taxonomy,
+    Unknown,
+}
+
+pub struct Loaded {
+    pub kind: InputKind,
+    pub dts: Dts,
+    pub instances: Vec<Instance>,
+    pub diags: Vec<Diagnostic>,
+    /// Diagnostics from the inline loader, kept for inline validation.
+    pub inline: Option<crossfoot_inline::InlineSet>,
+}
+
+pub struct Engine {
+    pub resolver: Arc<dyn Resolver>,
+    pub cache: Arc<DocCache>,
+}
+
+/// Directory holding the standard XBRL schemas (Arelle-style cache layout).
+pub fn standard_dir() -> PathBuf {
+    if let Ok(p) = std::env::var("CROSSFOOT_STANDARD") {
+        return PathBuf::from(p);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for anc in exe.ancestors().skip(1).take(4) {
+            let p = anc.join("resources/standard");
+            if p.is_dir() {
+                return p;
+            }
+        }
+    }
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/standard"))
+}
+
+/// A resolver with the standard schemas and optional extra cache directories.
+pub fn default_resolver(cache_dirs: &[PathBuf]) -> StdResolver {
+    let mut r = StdResolver::new().with_cache_dir(standard_dir());
+    for d in cache_dirs {
+        r = r.with_cache_dir(d.clone());
+    }
+    r.allow_files = true;
+    r
+}
+
+impl Engine {
+    pub fn new(resolver: Arc<dyn Resolver>) -> Engine {
+        Engine { resolver, cache: Arc::new(DocCache::new()) }
+    }
+
+    fn parse_entry(&self, uri: &str) -> Result<Arc<crossfoot_core::Document>, Diagnostic> {
+        let bytes = self.resolver.fetch(uri).map_err(|e| Diagnostic::error("IOerror", format!("cannot load {}: {}", uri, e)))?;
+        crossfoot_core::xml::parse(uri, &bytes, &Default::default()).map(Arc::new).map_err(|e| {
+            Diagnostic::error("xmlSyntax", format!("{} is not well-formed XML: {}", uri, e.message)).at_loc(Some(crossfoot_core::Location {
+                uri: uri.into(),
+                line: e.line,
+                col: e.col,
+            }))
+        })
+    }
+
+    /// Load entry documents (absolute URIs or paths). Several inline documents form one set.
+    pub fn load(&self, entries: &[String]) -> Loaded {
+        let mut diags = Vec::new();
+        let mut docs = Vec::new();
+        for e in entries {
+            match self.parse_entry(e) {
+                Ok(d) => docs.push(d),
+                Err(d) => diags.push(d),
+            }
+        }
+        if docs.is_empty() {
+            return Loaded { kind: InputKind::Unknown, dts: Dts::empty(), instances: vec![], diags, inline: None };
+        }
+        let inline_docs: Vec<_> = docs.iter().filter(|d| crossfoot_inline::is_inline(d)).cloned().collect();
+        if !inline_docs.is_empty() {
+            let set = crossfoot_inline::load_document_set(inline_docs);
+            let mut refs: Vec<String> = Vec::new();
+            for inst in &set.instances {
+                for r in inst.schema_refs.iter().chain(inst.linkbase_refs.iter()) {
+                    if !refs.contains(&r.to_string()) {
+                        refs.push(r.to_string());
+                    }
+                }
+            }
+            let (dts, d2) = crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &Default::default());
+            diags.extend(d2);
+            diags.extend(set.diags.iter().cloned());
+            let instances = set.instances.iter().map(|i| clone_instance(i)).collect();
+            return Loaded { kind: InputKind::Inline, dts, instances, diags, inline: Some(set) };
+        }
+        let first = docs[0].clone();
+        let kind = match first.document_element() {
+            Some(r) if r.is(crossfoot_core::ns::XBRLI, "xbrl") => InputKind::Instance,
+            Some(r) if r.is(crossfoot_core::xsd::XS, "schema") || r.is(crossfoot_core::ns::LINK, "linkbase") => InputKind::Taxonomy,
+            _ => InputKind::Unknown,
+        };
+        match kind {
+            InputKind::Instance => {
+                let mut refs: Vec<String> = Vec::new();
+                if let Some(root) = first.document_element() {
+                    for n in root.elements() {
+                        if n.ns() == crossfoot_core::ns::LINK && matches!(n.local(), "schemaRef" | "linkbaseRef" | "roleRef" | "arcroleRef") {
+                            if let Some(h) = n.attr(crossfoot_core::ns::XLINK, "href") {
+                                refs.push(crossfoot_core::xml::resolve_uri(&n.base_uri(), h));
+                            }
+                        }
+                    }
+                }
+                let (dts, d2) = crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &Default::default());
+                diags.extend(d2);
+                let (inst, d3) = crossfoot_instance::load_instance(first, &dts);
+                diags.extend(d3);
+                Loaded { kind, dts, instances: vec![inst], diags, inline: None }
+            }
+            _ => {
+                let (dts, d2) = crossfoot_dts::discover(entries, &*self.resolver, &self.cache, &Default::default());
+                diags.extend(d2);
+                let _ = DocKind::Schema;
+                Loaded { kind, dts, instances: vec![], diags, inline: None }
+            }
+        }
+    }
+
+    /// Run the selected validations over a loaded filing. Load diagnostics are included.
+    pub fn validate(&self, loaded: &Loaded, opts: &ValidateOptions) -> Vec<Diagnostic> {
+        let mut out = loaded.diags.clone();
+        let dts = &loaded.dts;
+        if opts.xbrl21 {
+            out.extend(crossfoot_dts::validate_dts(dts));
+        }
+        if opts.dimensions {
+            out.extend(crossfoot_dimensions::validate_dts(dts));
+        }
+        if opts.formula {
+            out.extend(crossfoot_formula::validate_linkbases(dts));
+        }
+        for inst in &loaded.instances {
+            if opts.xbrl21 {
+                out.extend(crossfoot_instance::validate(dts, inst));
+            }
+            if opts.dimensions {
+                out.extend(crossfoot_dimensions::validate_instance(dts, inst));
+            }
+            if let Some(mode) = opts.calc {
+                out.extend(crossfoot_calc::validate(dts, inst, mode));
+            }
+            if opts.formula {
+                out.extend(crossfoot_formula::run(dts, inst, &Default::default()).diags);
+            }
+        }
+        if opts.inline {
+            if let Some(set) = &loaded.inline {
+                out.extend(crossfoot_inline::validate(dts, set));
+            }
+        }
+        out
+    }
+
+    /// Canonical dump (facts of every instance + error codes) for the end-to-end judge.
+    pub fn dump(&self, loaded: &Loaded, diags: &[Diagnostic]) -> canonical::CanonDump {
+        let mut facts = Vec::new();
+        for inst in &loaded.instances {
+            facts.extend(canonical::dump(&loaded.dts, inst));
+        }
+        facts.sort();
+        let mut errors: Vec<String> = diags.iter().filter(|d| d.is_error()).map(|d| d.code.to_string()).collect();
+        errors.sort();
+        canonical::CanonDump { facts, errors }
+    }
+}
+
+/// Instances are moved into `Loaded.instances`; the inline set keeps its own copy for
+/// inline validation. Cheap: documents are `Arc`s.
+fn clone_instance(i: &Instance) -> Instance {
+    Instance {
+        uri: i.uri.clone(),
+        source: i.source.clone(),
+        docs: i.docs.clone(),
+        schema_refs: i.schema_refs.clone(),
+        linkbase_refs: i.linkbase_refs.clone(),
+        role_refs: i.role_refs.clone(),
+        arcrole_refs: i.arcrole_refs.clone(),
+        contexts: i.contexts.clone(),
+        units: i.units.clone(),
+        facts: i.facts.clone(),
+        top_level: i.top_level.clone(),
+        footnotes: i.footnotes.clone(),
+        footnote_rels: i.footnote_rels.clone(),
+    }
+}
+
+pub fn path_or_uri(s: &str) -> String {
+    if crossfoot_core::xml::has_scheme(s) {
+        s.to_string()
+    } else {
+        crossfoot_core::resolve::path_to_uri(std::path::Path::new(s))
+    }
+}
+
+pub use crossfoot_core::resolve::LoadError as EngineLoadError;

@@ -1,0 +1,50 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "bench/runner"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+repository = "https://github.com/Huckcity/crossfoot"
+
+[workspace.dependencies]
+crossfoot-core = { path = "crates/core" }
+crossfoot-xml = { path = "crates/xml" }
+crossfoot-xsd = { path = "crates/xsd" }
+crossfoot-dts = { path = "crates/dts" }
+crossfoot-instance = { path = "crates/instance" }
+crossfoot-dimensions = { path = "crates/dimensions" }
+crossfoot-inline = { path = "crates/inline" }
+crossfoot-calc = { path = "crates/calc" }
+crossfoot-xpath = { path = "crates/xpath" }
+crossfoot-formula = { path = "crates/formula" }
+crossfoot-table = { path = "crates/table" }
+crossfoot-rules = { path = "crates/rules" }
+crossfoot-oim = { path = "crates/oim" }
+crossfoot-render = { path = "crates/render" }
+crossfoot-tagger = { path = "crates/tagger" }
+crossfoot = { path = "crates/engine" }
+indexmap = "2"
+num-bigint = "0.4"
+num-traits = "0.2"
+num-integer = "0.1"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+rayon = "1"
+regex = "1"
+percent-encoding = "2"
+clap = { version = "4", features = ["derive"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+anyhow = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 8
+debug = 0
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

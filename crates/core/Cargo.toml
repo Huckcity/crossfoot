@@ -1,0 +1,15 @@
+[package]
+name = "crossfoot-core"
+description = "Shared XBRL data model, diagnostics and resolver (Crossfoot XBRL platform)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+crossfoot-xml.workspace = true
+crossfoot-xsd.workspace = true
+indexmap.workspace = true
+serde.workspace = true
+zip.workspace = true
+percent-encoding.workspace = true

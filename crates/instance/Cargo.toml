@@ -1,0 +1,11 @@
+[package]
+name = "crossfoot-instance"
+description = "XBRL 2.1 instance loading and validation (Crossfoot)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+crossfoot-core.workspace = true
+indexmap.workspace = true

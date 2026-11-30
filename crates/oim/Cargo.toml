@@ -1,0 +1,12 @@
+[package]
+name = "crossfoot-oim"
+description = "xBRL-JSON / xBRL-CSV (Open Information Model) (Crossfoot)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+crossfoot-core.workspace = true
+serde_json.workspace = true
+indexmap.workspace = true

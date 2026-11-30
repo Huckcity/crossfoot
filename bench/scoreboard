@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Scoreboard: run every judge (or a fast sample) and update docs/SCOREBOARD.md.
+
+usage: bench/scoreboard [--fast] [--no-build] [--corpus N]
+  conformance suites: XBRL 2.1, Dimensions, Inline 1.1, Formula, Table, UTR, ESEF (strict %)
+  end-to-end: Companies House iXBRL filings vs Arelle (fact recall/precision, identical %)
+History is appended to bench/scoreboard-history.jsonl; regressions vs the previous run are
+flagged. Exit code 2 when any row regresses.
+"""
+import json, os, subprocess, sys, time, datetime
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(ROOT)
+args = sys.argv[1:]
+fast = "--fast" in args
+corpus_n = int(args[args.index("--corpus") + 1]) if "--corpus" in args else (60 if fast else 400)
+ARELLE_CACHE = os.path.expanduser("~/.config/arelle/cache")
+env = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get("CARGO_BUILD_JOBS", "6"))
+
+if "--no-build" not in args:
+    subprocess.run(["cargo", "build", "--release", "-q", "-p", "crossfoot-bench", "-p", "crossfoot-cli"], check=True, env=env)
+
+SUITES = ["xbrl21", "dimensions", "inline", "formula", "table", "utr", "esef"]
+rows = {}
+for s in SUITES:
+    t = time.time()
+    out = subprocess.run(["nice", "-n", "10", "./target/release/conformance", s, "--fails", "0", "--threads", "6",
+                          "--json", f"bench/out/conf-{s}.json", "--cache", ARELLE_CACHE], capture_output=True, text=True)
+    last = [l for l in out.stdout.splitlines() if l.startswith("{")]
+    r = json.loads(last[-1]) if last else {"total": 0, "strict": 0, "verdict": 0, "strict_pct": 0, "verdict_pct": 0}
+    rows[s] = {"total": r["total"], "strict": r["strict"], "strict_pct": r["strict_pct"], "verdict_pct": r["verdict_pct"], "seconds": round(time.time() - t, 1)}
+
+# end-to-end corpus
+e2e = {}
+adir = "bench/out/arelle-ch"
+if os.path.isdir(adir):
+    done = sorted(f[:-5] for f in os.listdir(adir) if f.endswith(".json"))
+    sample = [f"bench/corpus/ch/all/{f}" for f in done][:corpus_n]
+    lst = "bench/out/e2e-list.txt"
+    open(lst, "w").write("\n".join(sample) + "\n")
+    cdir = "bench/out/cf-ch"
+    t = time.time()
+    o = subprocess.run(["nice", "-n", "10", "./target/release/corpus", cdir, "--list", lst, "--threads", "6", "--force", "--cache", ARELLE_CACHE], capture_output=True, text=True)
+    timing = json.loads([l for l in o.stdout.splitlines() if l.startswith("{")][-1])
+    c = subprocess.run([sys.executable, "bench/scripts/compare.py", adir, cdir], capture_output=True, text=True)
+    e2e = json.loads(c.stdout.strip().splitlines()[-1])
+    e2e["crossfoot_mean_seconds"] = timing["mean_seconds"]
+    secs = [json.load(open(os.path.join(adir, f + ".json"))).get("seconds", 0) for f in done[:corpus_n]]
+    e2e["arelle_mean_seconds"] = round(sum(secs) / len(secs), 2) if secs else 0
+
+entry = {"time": datetime.datetime.now().isoformat(timespec="minutes"), "git": subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip(), "fast": fast, "suites": rows, "e2e": e2e}
+hist_path = "bench/scoreboard-history.jsonl"
+prev = None
+if os.path.exists(hist_path):
+    lines = [json.loads(l) for l in open(hist_path) if l.strip()]
+    prev = lines[-1] if lines else None
+with open(hist_path, "a") as fh:
+    fh.write(json.dumps(entry) + "\n")
+
+regress = []
+def delta(cur, old):
+    if old is None:
+        return ""
+    d = cur - old
+    return "" if abs(d) < 1e-9 else (f" (+{d:.2f})" if d > 0 else f" (**{d:.2f}**)")
+
+md = ["# Scoreboard", "", f"Last run: {entry['time']} at `{entry['git']}`{' (fast sample)' if fast else ''}. Produced by `bench/scoreboard`; history in `bench/scoreboard-history.jsonl`.", "",
+      "## Conformance suites (official test cases, strict = verdict + expected error code + expected output)", "",
+      "| Suite | Variations | Strict pass | Strict % | Verdict % | Seconds |", "|---|---:|---:|---:|---:|---:|"]
+for s in SUITES:
+    r = rows[s]
+    old = prev["suites"].get(s, {}).get("strict_pct") if prev else None
+    if old is not None and r["strict_pct"] < old - 0.01:
+        regress.append(s)
+    md.append(f"| {s} | {r['total']} | {r['strict']} | {r['strict_pct']:.2f}{delta(r['strict_pct'], old)} | {r['verdict_pct']:.2f} | {r['seconds']} |")
+md += ["", "## End to end: Companies House Inline XBRL filings vs Arelle", ""]
+if e2e:
+    old = prev.get("e2e", {}) if prev else {}
+    for k in ["recall", "precision", "identical_pct"]:
+        if old.get(k) is not None and e2e.get(k, 0) < old[k] - 0.0005:
+            regress.append("e2e." + k)
+    md += ["| Filings | Facts (Arelle) | Fact recall | Fact precision | Value mismatches | Identical filings | Verdict agreement | Crossfoot s/filing | Arelle s/filing |",
+           "|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+           f"| {e2e['filings']} | {e2e['facts_arelle']} | {e2e['recall']:.4f}{delta(e2e['recall'], old.get('recall'))} | {e2e['precision']:.4f} | {e2e['value_mismatches']} | {100*e2e['identical_pct']:.1f}% | {100*e2e['verdict_agreement']:.1f}% | {e2e['crossfoot_mean_seconds']:.3f} | {e2e['arelle_mean_seconds']} |"]
+else:
+    md.append("(no Arelle dumps yet)")
+if regress:
+    md += ["", "**Regressions vs previous run:** " + ", ".join(regress)]
+open("docs/SCOREBOARD.md", "w").write("\n".join(md) + "\n")
+print("\n".join(md))
+sys.exit(2 if regress else 0)

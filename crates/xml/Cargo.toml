@@ -1,0 +1,10 @@
+[package]
+name = "crossfoot-xml"
+description = "Namespace-aware XML 1.0 parser with an immutable arena DOM (Crossfoot XBRL platform)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
