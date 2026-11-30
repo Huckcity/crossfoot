@@ -219,9 +219,7 @@ impl Env {
                 v.push(k.link_role.to_string());
             }
         }
-        for v in lr.values_mut() {
-            v.sort();
-        }
+        // link roles stay in document order
         Env { dyn_env: Rc::new(DynEnv::new()), inst: inst.and_then(InstTree::new), params: HashMap::new(), link_roles: Rc::new(lr) }
     }
 
