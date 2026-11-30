@@ -381,6 +381,7 @@ impl<'a> Renderer<'a> {
             let nodes = self.resolve_node(t, b, &[], c, facts, &[])?;
             out.extend(nodes);
         }
+        deem_defaults(&mut out, &BTreeSet::new(), &self.defaults);
         // pad to uniform depth with roll-up chains
         let depth = out.iter().map(|n| n.depth()).max().unwrap_or(0);
         for n in out.iter_mut() {
@@ -1223,6 +1224,33 @@ pub fn item_string(i: &Item) -> String {
     }
 }
 
+fn own_dims(n: &SNode) -> BTreeSet<QName> {
+    n.sets
+        .iter()
+        .flat_map(|(_, v)| v.iter())
+        .filter_map(|(a, _)| match a {
+            Aspect::Dim(d) => Some(d.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Siblings that do not cover a defaulted dimension covered by another sibling get it as a
+/// deemed-defaulted (empty) constraint.
+fn deem_defaults(nodes: &mut [SNode], inherited: &BTreeSet<QName>, defaults: &BTreeMap<QName, QName>) {
+    let union: BTreeSet<QName> = nodes.iter().flat_map(own_dims).filter(|d| defaults.contains_key(d)).collect();
+    for n in nodes.iter_mut() {
+        let own = own_dims(n);
+        let missing: Vec<QName> = union.iter().filter(|d| !own.contains(*d) && !inherited.contains(*d)).cloned().collect();
+        for d in missing {
+            n.untagged_mut().push((Aspect::Dim(d), AVal::Absent));
+        }
+        let mut inh = inherited.clone();
+        inh.extend(own_dims(n));
+        deem_defaults(&mut n.children, &inh, defaults);
+    }
+}
+
 /// Remove childless abstract nodes (recursively).
 fn trim_abstract(v: &mut Vec<SNode>) {
     for n in v.iter_mut() {
@@ -1320,8 +1348,8 @@ fn lay_node<'n>(
         cell.rollup = n.rollup;
         if !n.rollup {
             cell.labels = n.labels.clone();
-            cell.constraints = header_constraints(n, &DEFAULTS.with(|d| d.borrow().clone()));
         }
+        cell.constraints = header_constraints(n, &DEFAULTS.with(|d| d.borrow().clone()));
     }
     span
 }
