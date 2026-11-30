@@ -854,8 +854,15 @@ fn build_fact<'a>(di: usize, n: Node<'a>, kind: Kind, name: Option<QName>, chain
                 if is_nil(c) != nil {
                     diags.push(d(NON_FRACTION_NESTED_NIL_MISMATCH, "nested ix:nonFraction elements must agree on xsi:nil", c));
                 } else {
+                    let fmt = |e: Node<'_>| e.att("format").map(|f| schema::resolve_format(e, f).map(|q| q.clark()).unwrap_or_else(|| xtrim(f).to_string()));
+                    let scl = |e: Node<'_>| e.att("scale").map(|s| parse_scale(e).map(|v| v.to_string()).unwrap_or_else(|| xtrim(s).to_string()));
                     for a in ["format", "scale", "sign", "unitRef"] {
-                        if n.att(a).map(xtrim) != c.att(a).map(xtrim) {
+                        let same = match a {
+                            "format" => fmt(n) == fmt(c),
+                            "scale" => scl(n) == scl(c),
+                            _ => n.att(a).map(xtrim) == c.att(a).map(xtrim),
+                        };
+                        if !same {
                             diags.push(d(NON_FRACTION_NESTED_ATTRIBUTE_MISMATCH, format!("nested ix:nonFraction elements must have the same {}", a), c));
                             break;
                         }
