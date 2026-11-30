@@ -636,9 +636,17 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
         inst.contexts = contexts.clone();
         inst.units = units.clone();
         let root_lang = targets.get(target).and_then(|t| t.lang.clone());
+        // explanatory facts are copied into the target of the fact that refers to them
+        let copied: HashSet<usize> = rels
+            .iter()
+            .filter_map(|r| match r.to {
+                RelTo::Fact(x) if &facts[r.from].target == target && &facts[x].target != target => Some(x),
+                _ => None,
+            })
+            .collect();
         let mut map: HashMap<usize, FactId> = HashMap::new();
         for (i, f) in facts.iter().enumerate() {
-            if &f.target != target || f.dropped || in_cycle[i] {
+            if (&f.target != target && !copied.contains(&i)) || f.dropped || in_cycle[i] {
                 continue;
             }
             let Some(name) = &f.name else { continue };
