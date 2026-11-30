@@ -315,7 +315,7 @@ impl<'a> Renderer<'a> {
             } else {
                 lay_breakdowns(&trees, &depths, 0, &mut groups, &mut Vec::new(), &mut leaves);
             }
-            groups.retain(|g| !(g.rows.is_empty() && g.label.is_none()));
+            // groups stay even when empty and unlabeled (a breakdown without nodes)
             lt.headers.push(AxisHeaders { axis, groups });
             axis_leaves.insert(axis, leaves);
         }
