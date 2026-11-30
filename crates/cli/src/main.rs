@@ -95,7 +95,7 @@ fn require(ent: &crossfoot_licence::Entitlements, f: crossfoot_licence::Feature)
 }
 
 fn who(l: &crossfoot_licence::Licence) -> String {
-    let seats = format!("{} {}", l.seats, if l.seats == 1 { l.tier.unit() } else { "seats" });
+    let seats = format!("{} {}{}", l.seats, l.tier.unit(), if l.seats == 1 { "" } else { "s" });
     if l.email_masked.is_empty() {
         seats
     } else {
