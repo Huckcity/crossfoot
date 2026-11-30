@@ -10,6 +10,7 @@
 //!        conformance --list
 
 mod formula_check;
+mod table_check;
 
 use std::collections::BTreeMap;
 use std::panic::AssertUnwindSafe;
@@ -239,7 +240,7 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
     let opts = options(mode);
     let res = std::panic::catch_unwind(AssertUnwindSafe(|| {
         let loaded = engine.load(&v.entries);
-        let diags = engine.validate(&loaded, &opts);
+        let mut diags = engine.validate(&loaded, &opts);
         let mut note = String::new();
         let mut output_ok = true;
         if let Some(exp) = &v.expected_instance {
@@ -274,6 +275,15 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
                     output_ok = false;
                     note = n;
                 }
+            }
+        }
+        if mode == "table" {
+            let dir = std::path::Path::new(&v.testcase).parent().unwrap_or(std::path::Path::new("."));
+            let (extra, chk) = table_check::check(engine, &loaded, &v.result_xml, dir);
+            diags.extend(extra);
+            if let Some((false, n)) = chk {
+                output_ok = false;
+                note = n;
             }
         }
         (diags, output_ok, note)

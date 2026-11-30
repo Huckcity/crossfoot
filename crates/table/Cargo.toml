@@ -9,5 +9,5 @@ repository.workspace = true
 [dependencies]
 crossfoot-core.workspace = true
 crossfoot-xpath.workspace = true
-crossfoot-formula.workspace = true
 indexmap.workspace = true
+serde.workspace = true
