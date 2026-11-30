@@ -8,5 +8,9 @@ repository.workspace = true
 
 [dependencies]
 crossfoot-core.workspace = true
+serde.workspace = true
 serde_json.workspace = true
-indexmap.workspace = true
+indexmap = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+crossfoot.workspace = true
