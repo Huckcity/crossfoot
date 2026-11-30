@@ -228,6 +228,7 @@ fn options(mode: &str) -> ValidateOptions {
     match mode {
         "formula" => o.formula = true,
         "esef" => o.rules = vec!["esef".into()],
+        "utr" => o.rules = vec!["utr".into()],
         _ => {}
     }
     o

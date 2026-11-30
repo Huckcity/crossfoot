@@ -37,6 +37,9 @@ enum Cmd {
         no_dimensions: bool,
         #[arg(long)]
         formula: bool,
+        /// Filing rule packs: esef, uk, efm, utr (comma-separated).
+        #[arg(long, value_delimiter = ',')]
+        rules: Vec<String>,
     },
     /// Print the canonical fact dump (JSON) used by the conformance judges.
     Dump {
@@ -73,7 +76,7 @@ fn main() -> anyhow::Result<()> {
     }
     let engine = Engine::new(Arc::new(resolver));
     match cli.cmd {
-        Cmd::Validate { files, json, calc, no_dimensions, formula } => {
+        Cmd::Validate { files, json, calc, no_dimensions, formula, rules } => {
             let entries: Vec<String> = files.iter().map(|f| path_or_uri(f)).collect();
             let loaded = engine.load(&entries);
             let opts = ValidateOptions {
@@ -85,6 +88,7 @@ fn main() -> anyhow::Result<()> {
                     _ => Some(CalcMode::Xbrl21),
                 },
                 formula,
+                rules,
                 ..Default::default()
             };
             let diags = engine.validate(&loaded, &opts);

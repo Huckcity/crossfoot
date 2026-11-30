@@ -45,6 +45,10 @@ pub struct Loaded {
     pub diags: Vec<Diagnostic>,
     /// Diagnostics from the inline loader, kept for inline validation.
     pub inline: Option<crossfoot_inline::InlineSet>,
+    /// Entry URIs as given (report package or documents).
+    pub entries: Vec<String>,
+    /// The report package URI, when one was loaded.
+    pub package: Option<String>,
 }
 
 pub struct Engine {
@@ -143,6 +147,11 @@ impl Engine {
         let mut loaded = sub.load_plain(&docs);
         diags.append(&mut loaded.diags);
         loaded.diags = diags;
+        loaded.entries = entries.to_vec();
+        loaded.package = entries.iter().find(|e| {
+            let l = e.to_ascii_lowercase();
+            l.ends_with(".zip") || l.ends_with(".xbri") || l.ends_with(".xbr")
+        }).cloned();
         loaded
     }
 
@@ -156,7 +165,7 @@ impl Engine {
             }
         }
         if docs.is_empty() {
-            return Loaded { kind: InputKind::Unknown, dts: Dts::empty(), instances: vec![], diags, inline: None };
+            return Loaded { entries: entries.to_vec(), package: None, kind: InputKind::Unknown, dts: Dts::empty(), instances: vec![], diags, inline: None };
         }
         let inline_docs: Vec<_> = docs.iter().filter(|d| crossfoot_inline::is_inline(d)).cloned().collect();
         if !inline_docs.is_empty() {
@@ -176,7 +185,7 @@ impl Engine {
             diags.extend(d2);
             diags.extend(set.diags.iter().cloned());
             let instances = set.instances.iter().map(clone_instance).collect();
-            return Loaded { kind: InputKind::Inline, dts, instances, diags, inline: Some(set) };
+            return Loaded { entries: entries.to_vec(), package: None, kind: InputKind::Inline, dts, instances, diags, inline: Some(set) };
         }
         let first = docs[0].clone();
         let kind = match first.document_element() {
@@ -212,13 +221,13 @@ impl Engine {
                 diags.extend(d2);
                 let (inst, d3) = crossfoot_instance::load_instance(first, &dts);
                 diags.extend(d3);
-                Loaded { kind, dts, instances: vec![inst], diags, inline: None }
+                Loaded { entries: entries.to_vec(), package: None, kind, dts, instances: vec![inst], diags, inline: None }
             }
             _ => {
                 let (dts, d2) = crossfoot_dts::discover(entries, &*self.resolver, &self.cache, &Default::default());
                 diags.extend(d2);
                 let _ = DocKind::Schema;
-                Loaded { kind, dts, instances: vec![], diags, inline: None }
+                Loaded { entries: entries.to_vec(), package: None, kind, dts, instances: vec![], diags, inline: None }
             }
         }
     }
@@ -248,6 +257,12 @@ impl Engine {
             }
             if opts.formula {
                 out.extend(crossfoot_formula::run(dts, inst, &Default::default()).diags);
+            }
+        }
+        if !opts.rules.is_empty() {
+            let ctx = crossfoot_rules::RuleContext { dts, instances: &loaded.instances, entries: &loaded.entries, package: loaded.package.as_deref() };
+            for pack in &opts.rules {
+                out.extend(crossfoot_rules::run(pack, &ctx));
             }
         }
         if opts.inline {
