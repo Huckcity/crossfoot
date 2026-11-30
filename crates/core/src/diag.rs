@@ -38,7 +38,11 @@ impl fmt::Display for Location {
 impl Location {
     pub fn of(node: crate::Node<'_>) -> Location {
         let (line, col) = node.line_col();
-        Location { uri: node.doc.uri.clone(), line, col }
+        Location {
+            uri: node.doc.uri.clone(),
+            line,
+            col,
+        }
     }
 }
 
@@ -55,16 +59,31 @@ pub struct Diagnostic {
 
 impl Diagnostic {
     pub fn error(code: &str, message: impl Into<String>) -> Diagnostic {
-        Diagnostic { code: code.into(), severity: Severity::Error, message: message.into(), location: None, related: vec![] }
+        Diagnostic {
+            code: code.into(),
+            severity: Severity::Error,
+            message: message.into(),
+            location: None,
+            related: vec![],
+        }
     }
     pub fn warning(code: &str, message: impl Into<String>) -> Diagnostic {
-        Diagnostic { severity: Severity::Warning, ..Diagnostic::error(code, message) }
+        Diagnostic {
+            severity: Severity::Warning,
+            ..Diagnostic::error(code, message)
+        }
     }
     pub fn inconsistency(code: &str, message: impl Into<String>) -> Diagnostic {
-        Diagnostic { severity: Severity::Inconsistency, ..Diagnostic::error(code, message) }
+        Diagnostic {
+            severity: Severity::Inconsistency,
+            ..Diagnostic::error(code, message)
+        }
     }
     pub fn info(code: &str, message: impl Into<String>) -> Diagnostic {
-        Diagnostic { severity: Severity::Info, ..Diagnostic::error(code, message) }
+        Diagnostic {
+            severity: Severity::Info,
+            ..Diagnostic::error(code, message)
+        }
     }
     pub fn at(mut self, node: crate::Node<'_>) -> Diagnostic {
         self.location = Some(Location::of(node));

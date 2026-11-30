@@ -55,7 +55,10 @@ pub struct StdResolver {
 
 impl StdResolver {
     pub fn new() -> Self {
-        StdResolver { allow_files: true, ..Default::default() }
+        StdResolver {
+            allow_files: true,
+            ..Default::default()
+        }
     }
     pub fn with_cache_dir(mut self, p: impl Into<PathBuf>) -> Self {
         self.cache_dirs.push(p.into());
@@ -75,41 +78,58 @@ impl StdResolver {
         self
     }
     pub fn add_remap(&mut self, prefix: &str, replacement: &str) {
-        self.remaps.push((prefix.to_string(), replacement.to_string()));
+        self.remaps
+            .push((prefix.to_string(), replacement.to_string()));
         self.remaps.sort_by_key(|r| std::cmp::Reverse(r.0.len()));
     }
     pub fn add_document(&self, uri: &str, bytes: Vec<u8>) {
-        self.mem.write().unwrap().insert(uri.to_string(), Arc::from(bytes));
+        self.mem
+            .write()
+            .unwrap()
+            .insert(uri.to_string(), Arc::from(bytes));
     }
     /// Load a taxonomy package (zip). Entries are mounted under a synthetic `pkg:` base and
     /// the package catalog's rewriteURI rules are added as remaps. Returns the entry points
     /// declared in `taxonomyPackage.xml` (if any).
-    pub fn add_taxonomy_package(&mut self, name: &str, bytes: &[u8]) -> Result<Vec<String>, ResolveError> {
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| ResolveError::Io(e.to_string()))?;
+    pub fn add_taxonomy_package(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<Vec<String>, ResolveError> {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+            .map_err(|e| ResolveError::Io(e.to_string()))?;
         let base = format!("pkg://{}/", name.replace(['/', '\\', ':'], "_"));
         let mut catalog: Option<(String, Vec<u8>)> = None;
         let mut tpx: Option<(String, Vec<u8>)> = None;
         for i in 0..zip.len() {
-            let mut f = zip.by_index(i).map_err(|e| ResolveError::Io(e.to_string()))?;
+            let mut f = zip
+                .by_index(i)
+                .map_err(|e| ResolveError::Io(e.to_string()))?;
             if f.is_dir() {
                 continue;
             }
             let path = f.name().replace('\\', "/");
             let mut buf = Vec::new();
-            f.read_to_end(&mut buf).map_err(|e| ResolveError::Io(e.to_string()))?;
+            f.read_to_end(&mut buf)
+                .map_err(|e| ResolveError::Io(e.to_string()))?;
             if path.ends_with("META-INF/catalog.xml") {
                 catalog = Some((path.clone(), buf.clone()));
             } else if path.ends_with("META-INF/taxonomyPackage.xml") {
                 tpx = Some((path.clone(), buf.clone()));
             }
-            self.mem.write().unwrap().insert(format!("{}{}", base, path), Arc::from(buf));
+            self.mem
+                .write()
+                .unwrap()
+                .insert(format!("{}{}", base, path), Arc::from(buf));
         }
         if let Some((cpath, cbytes)) = catalog {
             let curi = format!("{}{}", base, cpath);
             if let Ok(doc) = xml::parse(&curi, &cbytes, &ParseOptions::default()) {
                 for n in doc.elements() {
                     if n.local() == "rewriteURI" {
-                        if let (Some(s), Some(p)) = (n.att("uriStartString"), n.att("rewritePrefix")) {
+                        if let (Some(s), Some(p)) =
+                            (n.att("uriStartString"), n.att("rewritePrefix"))
+                        {
                             let target = xml::resolve_uri(&n.base_uri(), p);
                             self.add_remap(s, &target);
                         }
@@ -161,7 +181,9 @@ impl StdResolver {
 pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let u = uri.split('#').next().unwrap_or(uri);
     if let Some(p) = u.strip_prefix("file://") {
-        let p = percent_encoding::percent_decode_str(p).decode_utf8_lossy().to_string();
+        let p = percent_encoding::percent_decode_str(p)
+            .decode_utf8_lossy()
+            .to_string();
         return Some(PathBuf::from(p));
     }
     if u.starts_with('/') {
@@ -201,7 +223,9 @@ impl Resolver for StdResolver {
         }
         if self.allow_files {
             if let Some(p) = uri_to_path(&key) {
-                return std::fs::read(&p).map(Arc::from).map_err(|_| ResolveError::NotFound(key.clone()));
+                return std::fs::read(&p)
+                    .map(Arc::from)
+                    .map_err(|_| ResolveError::NotFound(key.clone()));
             }
         }
         for p in self.cache_paths(&key) {
@@ -213,7 +237,13 @@ impl Resolver for StdResolver {
             if let Some(b) = f(&key) {
                 if let Some(dir) = &self.write_cache {
                     let rest = key.split_once("://").map(|(_, r)| r).unwrap_or(&key);
-                    let path = dir.join(if key.starts_with("https") { "https" } else { "http" }).join(rest);
+                    let path = dir
+                        .join(if key.starts_with("https") {
+                            "https"
+                        } else {
+                            "http"
+                        })
+                        .join(rest);
                     if let Some(parent) = path.parent() {
                         let _ = std::fs::create_dir_all(parent);
                     }
@@ -241,16 +271,28 @@ pub struct DocCache {
 
 impl DocCache {
     pub fn new() -> Self {
-        DocCache { docs: Mutex::new(HashMap::new()), max_entries: 100_000 }
+        DocCache {
+            docs: Mutex::new(HashMap::new()),
+            max_entries: 100_000,
+        }
     }
-    pub fn get_or_parse(&self, uri: &str, resolver: &dyn Resolver) -> Result<Arc<Document>, LoadError> {
+    pub fn get_or_parse(
+        &self,
+        uri: &str,
+        resolver: &dyn Resolver,
+    ) -> Result<Arc<Document>, LoadError> {
         let key = resolver.map_uri(uri);
         let key = key.split('#').next().unwrap_or(&key).to_string();
         if let Some(r) = self.docs.lock().unwrap().get(&key) {
             return r.clone().map_err(LoadError::Xml);
         }
         let bytes = resolver.fetch(&key).map_err(LoadError::Resolve)?;
-        let r = xml::parse(uri.split('#').next().unwrap_or(uri), &bytes, &ParseOptions::default()).map(Arc::new);
+        let r = xml::parse(
+            uri.split('#').next().unwrap_or(uri),
+            &bytes,
+            &ParseOptions::default(),
+        )
+        .map(Arc::new);
         let mut g = self.docs.lock().unwrap();
         if g.len() < self.max_entries {
             g.insert(key, r.clone());
@@ -293,7 +335,10 @@ pub struct MemResolver {
 impl Resolver for MemResolver {
     fn fetch(&self, uri: &str) -> Result<Arc<[u8]>, ResolveError> {
         let key = uri.split('#').next().unwrap_or(uri);
-        self.docs.get(key).cloned().ok_or_else(|| ResolveError::NotFound(key.to_string()))
+        self.docs
+            .get(key)
+            .cloned()
+            .ok_or_else(|| ResolveError::NotFound(key.to_string()))
     }
 }
 

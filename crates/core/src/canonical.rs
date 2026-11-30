@@ -47,11 +47,21 @@ pub fn normalize_text(v: &str) -> String {
                 _ => {}
             }
         }
-        s = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&nbsp;", "\u{a0}").replace("&amp;", "&");
+        s = s
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&nbsp;", "\u{a0}")
+            .replace("&amp;", "&");
     } else {
         s.push_str(v);
     }
-    let collapsed: String = s.split(|c: char| c.is_whitespace() || c == '\u{a0}').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    let collapsed: String = s
+        .split(|c: char| c.is_whitespace() || c == '\u{a0}')
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
     if collapsed.chars().count() > 120 {
         format!("#{:016x}:{}", fnv64(&collapsed), collapsed.chars().count())
     } else {
@@ -74,7 +84,9 @@ pub fn normalize_numeric(v: &str) -> String {
         None => {
             // float lexical forms (INF, NaN, 1E3)
             match v.trim().parse::<f64>() {
-                Ok(f) if f.is_finite() => Decimal::from_f64(f).map(|d| d.canonical()).unwrap_or_else(|| v.trim().to_string()),
+                Ok(f) if f.is_finite() => Decimal::from_f64(f)
+                    .map(|d| d.canonical())
+                    .unwrap_or_else(|| v.trim().to_string()),
                 _ => v.trim().to_string(),
             }
         }
@@ -96,21 +108,34 @@ pub fn dump(dts: &Dts, inst: &Instance) -> Vec<CanonFact> {
         if f.kind != FactKind::Item {
             continue;
         }
-        let numeric = dts.concept(&f.concept).map(|c| c.is_numeric).unwrap_or(f.unit.is_some());
+        let numeric = dts
+            .concept(&f.concept)
+            .map(|c| c.is_numeric)
+            .unwrap_or(f.unit.is_some());
         let (e, p, d) = match inst.context_of(f) {
             Some(ctx) => {
                 let mut d = BTreeMap::new();
                 for dv in &ctx.dims {
                     match dv {
-                        DimValue::Explicit { dimension, member, .. } => {
+                        DimValue::Explicit {
+                            dimension, member, ..
+                        } => {
                             d.insert(dimension.clark(), member.clark());
                         }
-                        DimValue::Typed { dimension, canonical, .. } => {
+                        DimValue::Typed {
+                            dimension,
+                            canonical,
+                            ..
+                        } => {
                             d.insert(dimension.clark(), normalize_text(canonical));
                         }
                     }
                 }
-                (format!("{}|{}", ctx.entity_scheme, ctx.entity_id.trim()), period_key(&ctx.period), d)
+                (
+                    format!("{}|{}", ctx.entity_scheme, ctx.entity_id.trim()),
+                    period_key(&ctx.period),
+                    d,
+                )
             }
             None => (String::new(), String::new(), BTreeMap::new()),
         };
@@ -134,8 +159,22 @@ pub fn dump(dts: &Dts, inst: &Instance) -> Vec<CanonFact> {
             (None, Some(Decimals::N(n))) => format!("p{}", n),
             _ => String::new(),
         };
-        let lang = if numeric { String::new() } else { f.lang.as_deref().unwrap_or("").to_ascii_lowercase() };
-        out.push(CanonFact { c: f.concept.clark(), e, p, d, u, v, dec, nil: f.is_nil, lang });
+        let lang = if numeric {
+            String::new()
+        } else {
+            f.lang.as_deref().unwrap_or("").to_ascii_lowercase()
+        };
+        out.push(CanonFact {
+            c: f.concept.clark(),
+            e,
+            p,
+            d,
+            u,
+            v,
+            dec,
+            nil: f.is_nil,
+            lang,
+        });
     }
     out.sort();
     out

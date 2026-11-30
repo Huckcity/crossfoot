@@ -28,10 +28,18 @@ pub struct QName {
 
 impl QName {
     pub fn new(ns: &str, local: &str) -> QName {
-        QName { ns: ns.into(), local: local.into(), prefix: "".into() }
+        QName {
+            ns: ns.into(),
+            local: local.into(),
+            prefix: "".into(),
+        }
     }
     pub fn with_prefix(ns: &str, local: &str, prefix: &str) -> QName {
-        QName { ns: ns.into(), local: local.into(), prefix: prefix.into() }
+        QName {
+            ns: ns.into(),
+            local: local.into(),
+            prefix: prefix.into(),
+        }
     }
     pub fn is(&self, ns: &str, local: &str) -> bool {
         &*self.local == local && &*self.ns == ns
@@ -190,7 +198,10 @@ impl std::error::Error for XmlError {}
 
 impl Document {
     pub fn root(&self) -> Node<'_> {
-        Node { doc: self, id: NodeId(0) }
+        Node {
+            doc: self,
+            id: NodeId(0),
+        }
     }
     /// The document element.
     pub fn document_element(&self) -> Option<Node<'_>> {
@@ -221,7 +232,10 @@ impl Document {
     pub fn elements(&self) -> impl Iterator<Item = Node<'_>> + '_ {
         (0..self.nodes.len() as u32)
             .filter(move |&i| self.nodes[i as usize].kind == NodeKind::Element)
-            .map(move |i| Node { doc: self, id: NodeId(i) })
+            .map(move |i| Node {
+                doc: self,
+                id: NodeId(i),
+            })
     }
 }
 
@@ -258,7 +272,10 @@ impl<'a> Node<'a> {
         if i == NONE {
             None
         } else {
-            Some(Node { doc: self.doc, id: NodeId(i) })
+            Some(Node {
+                doc: self.doc,
+                id: NodeId(i),
+            })
         }
     }
     pub fn kind(&self) -> NodeKind {
@@ -284,7 +301,12 @@ impl<'a> Node<'a> {
         self.d().name.as_ref().map(|q| &*q.ns).unwrap_or("")
     }
     pub fn is(&self, ns: &str, local: &str) -> bool {
-        self.d().name.as_ref().map(|q| q.is(ns, local)).unwrap_or(false) && self.is_element()
+        self.d()
+            .name
+            .as_ref()
+            .map(|q| q.is(ns, local))
+            .unwrap_or(false)
+            && self.is_element()
     }
     /// Text, comment or PI content.
     pub fn text(&self) -> Option<&'a str> {
@@ -322,14 +344,21 @@ impl<'a> Node<'a> {
         None
     }
     pub fn children(&self) -> Children<'a> {
-        Children { doc: self.doc, next: self.d().first_child }
+        Children {
+            doc: self.doc,
+            next: self.d().first_child,
+        }
     }
     /// Child elements.
     pub fn elements(&self) -> impl Iterator<Item = Node<'a>> + 'a {
         self.children().filter(|n| n.is_element())
     }
     /// Child elements with the given name.
-    pub fn elements_named(&self, ns: &'a str, local: &'a str) -> impl Iterator<Item = Node<'a>> + 'a {
+    pub fn elements_named(
+        &self,
+        ns: &'a str,
+        local: &'a str,
+    ) -> impl Iterator<Item = Node<'a>> + 'a {
         self.children().filter(move |n| n.is(ns, local))
     }
     pub fn first_element_named(&self, ns: &str, local: &str) -> Option<Node<'a>> {
@@ -340,7 +369,9 @@ impl<'a> Node<'a> {
         let doc = self.doc;
         let start = self.id.0 + 1;
         let end = self.d().subtree_end;
-        (start..=end).filter(move |_| end >= start).map(move |i| Node { doc, id: NodeId(i) })
+        (start..=end)
+            .filter(move |_| end >= start)
+            .map(move |i| Node { doc, id: NodeId(i) })
     }
     /// Self and descendants in document order.
     pub fn descendants_or_self(&self) -> impl Iterator<Item = Node<'a>> + 'a {
@@ -361,7 +392,9 @@ impl<'a> Node<'a> {
         })
     }
     pub fn is_ancestor_of(&self, other: &Node<'_>) -> bool {
-        std::ptr::eq(self.doc, other.doc) && other.id.0 > self.id.0 && other.id.0 <= self.d().subtree_end
+        std::ptr::eq(self.doc, other.doc)
+            && other.id.0 > self.id.0
+            && other.id.0 <= self.d().subtree_end
     }
     pub fn attributes(&self) -> &'a [Attribute] {
         let d = self.d();
@@ -369,14 +402,20 @@ impl<'a> Node<'a> {
     }
     /// Attribute value by expanded name.
     pub fn attr(&self, ns: &str, local: &str) -> Option<&'a str> {
-        self.attributes().iter().find(|a| a.name.is(ns, local)).map(|a| &*a.value)
+        self.attributes()
+            .iter()
+            .find(|a| a.name.is(ns, local))
+            .map(|a| &*a.value)
     }
     /// Unqualified attribute value (`attr("", local)`).
     pub fn att(&self, local: &str) -> Option<&'a str> {
         self.attr("", local)
     }
     pub fn attr_atom(&self, ns: &str, local: &str) -> Option<&'a Atom> {
-        self.attributes().iter().find(|a| a.name.is(ns, local)).map(|a| &a.value)
+        self.attributes()
+            .iter()
+            .find(|a| a.name.is(ns, local))
+            .map(|a| &a.value)
     }
     /// Namespace declarations on this element.
     pub fn ns_decls(&self) -> &'a [(Atom, Atom)] {
@@ -443,7 +482,8 @@ impl<'a> Node<'a> {
         }
         match lexical.split_once(':') {
             Some((p, l)) => {
-                if p.is_empty() || l.is_empty() || l.contains(':') || !is_ncname(p) || !is_ncname(l) {
+                if p.is_empty() || l.is_empty() || l.contains(':') || !is_ncname(p) || !is_ncname(l)
+                {
                     return None;
                 }
                 let ns = self.lookup_namespace(p)?;
@@ -453,7 +493,11 @@ impl<'a> Node<'a> {
                 if !is_ncname(lexical) {
                     return None;
                 }
-                let ns = if use_default { self.lookup_namespace("").unwrap_or("") } else { "" };
+                let ns = if use_default {
+                    self.lookup_namespace("").unwrap_or("")
+                } else {
+                    ""
+                };
                 Some(QName::new(ns, lexical))
             }
         }
@@ -573,7 +617,11 @@ fn serialize(n: Node<'_>, out: &mut String, top: bool) {
             out.push('<');
             let name = n.name().lexical();
             out.push_str(&name);
-            let decls = if top { n.in_scope_namespaces() } else { n.ns_decls().to_vec() };
+            let decls = if top {
+                n.in_scope_namespaces()
+            } else {
+                n.ns_decls().to_vec()
+            };
             for (p, u) in decls {
                 if p.is_empty() {
                     out.push_str(" xmlns=\"");
@@ -649,7 +697,10 @@ impl<'a> Iterator for Children<'a> {
         if self.next == NONE {
             return None;
         }
-        let n = Node { doc: self.doc, id: NodeId(self.next) };
+        let n = Node {
+            doc: self.doc,
+            id: NodeId(self.next),
+        };
         self.next = self.doc.nodes[self.next as usize].next_sibling;
         Some(n)
     }
@@ -730,8 +781,13 @@ pub fn has_scheme(s: &str) -> bool {
     match s.find(':') {
         Some(i) if i > 1 => {
             let sch = &s[..i];
-            sch.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false)
-                && sch.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            sch.chars()
+                .next()
+                .map(|c| c.is_ascii_alphabetic())
+                .unwrap_or(false)
+                && sch
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
         }
         _ => false,
     }
@@ -766,7 +822,12 @@ fn remove_dots(path: &str) -> String {
         Some(i) => (&path[..i], &path[i..]),
         None => (path, ""),
     };
-    if !path.contains("./") && !path.ends_with("/.") && !path.ends_with("/..") && path != "." && path != ".." {
+    if !path.contains("./")
+        && !path.ends_with("/.")
+        && !path.ends_with("/..")
+        && path != "."
+        && path != ".."
+    {
         return format!("{}{}", path, query);
     }
     let abs = path.starts_with('/');
@@ -810,15 +871,33 @@ mod tests {
 
     #[test]
     fn uri_resolution() {
-        assert_eq!(resolve_uri("http://a/b/c/d.xsd", "e.xml"), "http://a/b/c/e.xml");
-        assert_eq!(resolve_uri("http://a/b/c/d.xsd", "../e.xml"), "http://a/b/e.xml");
-        assert_eq!(resolve_uri("http://a/b/c/d.xsd", "/e.xml"), "http://a/e.xml");
-        assert_eq!(resolve_uri("file:///x/y/z.xml", "q.xsd#el"), "file:///x/y/q.xsd#el");
+        assert_eq!(
+            resolve_uri("http://a/b/c/d.xsd", "e.xml"),
+            "http://a/b/c/e.xml"
+        );
+        assert_eq!(
+            resolve_uri("http://a/b/c/d.xsd", "../e.xml"),
+            "http://a/b/e.xml"
+        );
+        assert_eq!(
+            resolve_uri("http://a/b/c/d.xsd", "/e.xml"),
+            "http://a/e.xml"
+        );
+        assert_eq!(
+            resolve_uri("file:///x/y/z.xml", "q.xsd#el"),
+            "file:///x/y/q.xsd#el"
+        );
         assert_eq!(resolve_uri("/x/y/z.xml", "../q.xsd"), "/x/q.xsd");
         assert_eq!(resolve_uri("x/y/z.xml", "q.xsd"), "x/y/q.xsd");
-        assert_eq!(resolve_uri("http://a/b/c.xsd", "http://z/y.xsd"), "http://z/y.xsd");
+        assert_eq!(
+            resolve_uri("http://a/b/c.xsd", "http://z/y.xsd"),
+            "http://z/y.xsd"
+        );
         assert_eq!(resolve_uri("http://a/b/c.xsd", "#f"), "http://a/b/c.xsd#f");
-        assert_eq!(resolve_uri("http://a/b/c/d.xsd", "./././e.xml"), "http://a/b/c/e.xml");
+        assert_eq!(
+            resolve_uri("http://a/b/c/d.xsd", "./././e.xml"),
+            "http://a/b/c/e.xml"
+        );
     }
 
     #[test]
@@ -837,8 +916,14 @@ mod tests {
         assert_eq!(c.string_value(), "t&u<z>");
         assert_eq!(c.lang(), Some("en"));
         assert_eq!(d.by_id("x").unwrap().id, c.id);
-        assert_eq!(c.resolve_qname("b:q", true).unwrap(), QName::new("urn:b", "q"));
-        assert_eq!(c.resolve_qname("q", true).unwrap(), QName::new("urn:a", "q"));
+        assert_eq!(
+            c.resolve_qname("b:q", true).unwrap(),
+            QName::new("urn:b", "q")
+        );
+        assert_eq!(
+            c.resolve_qname("q", true).unwrap(),
+            QName::new("urn:a", "q")
+        );
         assert_eq!(a.line(), 2);
         assert_eq!(a.descendant_elements().count(), 2);
     }

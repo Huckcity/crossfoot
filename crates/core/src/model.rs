@@ -262,10 +262,16 @@ impl Dts {
         self.node(r.doc, r.node)
     }
     /// Effective relationships with this arcrole, optionally restricted to one link role.
-    pub fn relationships<'a>(&'a self, arcrole: &'a str, link_role: Option<&'a str>) -> impl Iterator<Item = (RelId, &'a Relationship)> + 'a {
+    pub fn relationships<'a>(
+        &'a self,
+        arcrole: &'a str,
+        link_role: Option<&'a str>,
+    ) -> impl Iterator<Item = (RelId, &'a Relationship)> + 'a {
         self.networks
             .iter()
-            .filter(move |(k, _)| &*k.arcrole == arcrole && link_role.map(|l| &*k.link_role == l).unwrap_or(true))
+            .filter(move |(k, _)| {
+                &*k.arcrole == arcrole && link_role.map(|l| &*k.link_role == l).unwrap_or(true)
+            })
             .flat_map(move |(_, v)| v.iter().map(move |&id| (id, &self.arcs[id.0 as usize])))
     }
     /// Link roles that have at least one effective relationship with this arcrole.
@@ -279,8 +285,14 @@ impl Dts {
         v
     }
     /// Effective outgoing relationships from an endpoint.
-    pub fn from_rels<'a>(&'a self, from: &'a Endpoint, arcrole: &'a str, link_role: Option<&'a str>) -> impl Iterator<Item = (RelId, &'a Relationship)> + 'a {
-        self.relationships(arcrole, link_role).filter(move |(_, r)| &r.from == from)
+    pub fn from_rels<'a>(
+        &'a self,
+        from: &'a Endpoint,
+        arcrole: &'a str,
+        link_role: Option<&'a str>,
+    ) -> impl Iterator<Item = (RelId, &'a Relationship)> + 'a {
+        self.relationships(arcrole, link_role)
+            .filter(move |(_, r)| &r.from == from)
     }
     /// The label text for a concept (standard label linkbase and generic labels).
     pub fn label(&self, concept: &QName, role: Option<&str>, lang: Option<&str>) -> Option<String> {
@@ -301,7 +313,10 @@ impl Dts {
                         _ => 1,
                     };
                     if best.as_ref().map(|b| score > b.0).unwrap_or(true) {
-                        best = Some((score, self.resource_node(*rid).string_value().trim().to_string()));
+                        best = Some((
+                            score,
+                            self.resource_node(*rid).string_value().trim().to_string(),
+                        ));
                     }
                 }
             }
@@ -340,9 +355,18 @@ pub enum DimContainer {
 
 #[derive(Clone, Debug, Serialize)]
 pub enum DimValue {
-    Explicit { dimension: QName, member: QName, container: DimContainer },
+    Explicit {
+        dimension: QName,
+        member: QName,
+        container: DimContainer,
+    },
     /// Typed dimension: the `xbrldi:typedMember` element; `canonical` is its normalized XML.
-    Typed { dimension: QName, value: Frag, canonical: String, container: DimContainer },
+    Typed {
+        dimension: QName,
+        value: Frag,
+        canonical: String,
+        container: DimContainer,
+    },
 }
 
 impl DimValue {
@@ -468,7 +492,10 @@ pub enum FootnoteTarget {
 pub enum InstanceSource {
     Xml,
     /// An Inline XBRL document set; `target` is the ix target this instance was built for.
-    Inline { documents: Vec<Atom>, target: Option<Atom> },
+    Inline {
+        documents: Vec<Atom>,
+        target: Option<Atom>,
+    },
 }
 
 pub struct Instance {
@@ -522,7 +549,11 @@ impl Instance {
         f.unit.as_ref().and_then(|u| self.units.get(u))
     }
     pub fn items(&self) -> impl Iterator<Item = (FactId, &Fact)> + '_ {
-        self.facts.iter().enumerate().filter(|(_, f)| f.kind == FactKind::Item).map(|(i, f)| (FactId(i as u32), f))
+        self.facts
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.kind == FactKind::Item)
+            .map(|(i, f)| (FactId(i as u32), f))
     }
 }
 

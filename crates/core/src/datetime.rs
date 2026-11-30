@@ -68,7 +68,10 @@ impl XDateTime {
         let (date_part, date_tz) = split_tz(date, rest.is_none());
         let mut it = date_part.split('-');
         let ys = it.next()?;
-        if ys.len() < 4 || !ys.bytes().all(|b| b.is_ascii_digit()) || (ys.len() > 4 && ys.starts_with('0')) {
+        if ys.len() < 4
+            || !ys.bytes().all(|b| b.is_ascii_digit())
+            || (ys.len() > 4 && ys.starts_with('0'))
+        {
             return None;
         }
         let mut y: i64 = ys.parse().ok()?;
@@ -104,11 +107,18 @@ impl XDateTime {
                 Some(i) => (&ss[..i], &ss[i + 1..]),
                 None => (ss, ""),
             };
-            if sec_s.len() != 2 || (ss.contains('.') && frac.is_empty()) || !frac.bytes().all(|b| b.is_ascii_digit()) {
+            if sec_s.len() != 2
+                || (ss.contains('.') && frac.is_empty())
+                || !frac.bytes().all(|b| b.is_ascii_digit())
+            {
                 return None;
             }
             let sec: i64 = sec_s.parse().ok()?;
-            if h > 24 || mi > 59 || sec > 59 || (h == 24 && (mi != 0 || sec != 0 || frac.bytes().any(|b| b != b'0'))) {
+            if h > 24
+                || mi > 59
+                || sec > 59
+                || (h == 24 && (mi != 0 || sec != 0 || frac.bytes().any(|b| b != b'0')))
+            {
                 return None;
             }
             secs += h * 3600 + mi * 60 + sec;
@@ -129,7 +139,12 @@ impl XDateTime {
                 secs += 86400;
             }
         }
-        Some(XDateTime { secs, nanos, date_only, has_tz })
+        Some(XDateTime {
+            secs,
+            nanos,
+            date_only,
+            has_tz,
+        })
     }
 
     /// (year, month, day, hour, minute, second)
@@ -137,7 +152,14 @@ impl XDateTime {
         let days = self.secs.div_euclid(86400);
         let rem = self.secs.rem_euclid(86400);
         let (y, m, d) = civil_from_days(days);
-        (y, m, d, (rem / 3600) as u32, ((rem % 3600) / 60) as u32, (rem % 60) as u32)
+        (
+            y,
+            m,
+            d,
+            (rem / 3600) as u32,
+            ((rem % 3600) / 60) as u32,
+            (rem % 60) as u32,
+        )
     }
 
     /// Canonical text: `YYYY-MM-DDThh:mm:ss` (instant semantics, date-only end dates shown
@@ -158,7 +180,11 @@ impl XDateTime {
 
     /// Date as written for a date-only value, undoing the end-of-day shift.
     pub fn as_date_string(&self, was_end_of_day: bool) -> String {
-        let secs = if was_end_of_day && self.date_only { self.secs - 86400 } else { self.secs };
+        let secs = if was_end_of_day && self.date_only {
+            self.secs - 86400
+        } else {
+            self.secs
+        };
         let (y, m, d) = civil_from_days(secs.div_euclid(86400));
         format!("{:04}-{:02}-{:02}", y, m, d)
     }

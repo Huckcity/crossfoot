@@ -240,7 +240,12 @@ pub fn discover(
 }
 
 /// Validation-only schemas and the schemas they import/include, not already in the DTS.
-fn load_extra_schemas(dts: &Dts, uris: &[String], resolver: &dyn Resolver, cache: &DocCache) -> Vec<Arc<Document>> {
+fn load_extra_schemas(
+    dts: &Dts,
+    uris: &[String],
+    resolver: &dyn Resolver,
+    cache: &DocCache,
+) -> Vec<Arc<Document>> {
     let mut out: Vec<Arc<Document>> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut queue: VecDeque<String> = uris.iter().map(|u| strip_frag(u).to_string()).collect();
@@ -248,12 +253,17 @@ fn load_extra_schemas(dts: &Dts, uris: &[String], resolver: &dyn Resolver, cache
         if dts.uri_index.contains_key(u.as_str()) || !seen.insert(u.clone()) {
             continue;
         }
-        let Ok(doc) = cache.get_or_parse(&u, resolver) else { continue };
+        let Ok(doc) = cache.get_or_parse(&u, resolver) else {
+            continue;
+        };
         if classify(&doc).0 != DocKind::Schema {
             continue;
         }
         for (r, how) in references(&doc, DocKind::Schema) {
-            if matches!(how, Discovery::Import | Discovery::Include | Discovery::Redefine) {
+            if matches!(
+                how,
+                Discovery::Import | Discovery::Include | Discovery::Redefine
+            ) {
                 queue.push_back(strip_frag(&r).to_string());
             }
         }

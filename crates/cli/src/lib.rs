@@ -7,7 +7,11 @@ use clap::{Parser, Subcommand};
 use crossfoot::{default_resolver, path_or_uri, CalcMode, Engine, ValidateOptions};
 
 #[derive(Parser)]
-#[command(name = "crossfoot", version, about = "XBRL and Inline XBRL validation, extraction and conversion")]
+#[command(
+    name = "crossfoot",
+    version,
+    about = "XBRL and Inline XBRL validation, extraction and conversion"
+)]
 struct Cli {
     /// Extra taxonomy cache directories (Arelle-compatible layout: <dir>/http/host/path).
     #[arg(long = "cache", global = true)]
@@ -42,13 +46,9 @@ enum Cmd {
         rules: Vec<String>,
     },
     /// Print the canonical fact dump (JSON) used by the conformance judges.
-    Dump {
-        files: Vec<String>,
-    },
+    Dump { files: Vec<String> },
     /// List facts as a table.
-    Facts {
-        files: Vec<String>,
-    },
+    Facts { files: Vec<String> },
     /// Manage the Crossfoot Pro licence key.
     Licence {
         #[command(subcommand)]
@@ -67,14 +67,20 @@ enum LicenceCmd {
 }
 
 fn http_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(15)).user_agent(concat!("crossfoot/", env!("CARGO_PKG_VERSION"))).build()
+    ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(15))
+        .user_agent(concat!("crossfoot/", env!("CARGO_PKG_VERSION")))
+        .build()
 }
 
 /// Refresh the cached revocation list when it is stale (best effort, short timeout).
 fn refresh_revocations() {
     use crossfoot_licence::RevocationList;
     let now = crossfoot_licence::now();
-    if RevocationList::load_cache().map(|r| !r.is_stale(now)).unwrap_or(false) {
+    if RevocationList::load_cache()
+        .map(|r| !r.is_stale(now))
+        .unwrap_or(false)
+    {
         return;
     }
     if let Ok(resp) = http_agent().get(&crossfoot_licence::revoked_url()).call() {
@@ -90,12 +96,20 @@ fn entitlements() -> anyhow::Result<crossfoot_licence::Entitlements> {
     crossfoot_licence::Entitlements::current().map_err(|e| anyhow::anyhow!("licence: {}", e))
 }
 
-fn require(ent: &crossfoot_licence::Entitlements, f: crossfoot_licence::Feature) -> anyhow::Result<()> {
+fn require(
+    ent: &crossfoot_licence::Entitlements,
+    f: crossfoot_licence::Feature,
+) -> anyhow::Result<()> {
     ent.require(f).map_err(|m| anyhow::anyhow!(m))
 }
 
 fn who(l: &crossfoot_licence::Licence) -> String {
-    let seats = format!("{} {}{}", l.seats, l.tier.unit(), if l.seats == 1 { "" } else { "s" });
+    let seats = format!(
+        "{} {}{}",
+        l.seats,
+        l.tier.unit(),
+        if l.seats == 1 { "" } else { "s" }
+    );
     if l.email_masked.is_empty() {
         seats
     } else {
@@ -104,11 +118,19 @@ fn who(l: &crossfoot_licence::Licence) -> String {
 }
 
 fn licence_cmd(cmd: LicenceCmd) -> anyhow::Result<()> {
-    use crossfoot_licence::{Status, ymd};
+    use crossfoot_licence::{ymd, Status};
     match cmd {
         LicenceCmd::Activate { key } => {
-            let (l, path) = crossfoot_licence::save_key(&key).map_err(|e| anyhow::anyhow!("{}", e))?;
-            println!("{} licence {} ({}), paid through {}. Saved to {}.", l.tier.name(), l.id, who(&l), ymd(l.paid_through), path.display());
+            let (l, path) =
+                crossfoot_licence::save_key(&key).map_err(|e| anyhow::anyhow!("{}", e))?;
+            println!(
+                "{} licence {} ({}), paid through {}. Saved to {}.",
+                l.tier.name(),
+                l.id,
+                who(&l),
+                ymd(l.paid_through),
+                path.display()
+            );
         }
         LicenceCmd::Status => {
             refresh_revocations();
@@ -127,46 +149,84 @@ fn licence_cmd(cmd: LicenceCmd) -> anyhow::Result<()> {
             }
         }
         LicenceCmd::Refresh => {
-            let loaded = crossfoot_licence::load_from_env_or_file().map_err(|e| anyhow::anyhow!("{}", e))?.ok_or_else(|| anyhow::anyhow!("no licence configured; run `crossfoot licence activate <key>`"))?;
-            let resp = http_agent().post(&crossfoot_licence::refresh_url()).set("content-type", "text/plain").send_string(loaded.licence.key());
+            let loaded = crossfoot_licence::load_from_env_or_file()
+                .map_err(|e| anyhow::anyhow!("{}", e))?
+                .ok_or_else(|| {
+                    anyhow::anyhow!("no licence configured; run `crossfoot licence activate <key>`")
+                })?;
+            let resp = http_agent()
+                .post(&crossfoot_licence::refresh_url())
+                .set("content-type", "text/plain")
+                .send_string(loaded.licence.key());
             let body: serde_json::Value = match resp {
                 Ok(r) => serde_json::from_str(&r.into_string()?)?,
                 Err(ureq::Error::Status(_, r)) => {
-                    let v: serde_json::Value = serde_json::from_str(&r.into_string().unwrap_or_default()).unwrap_or_default();
-                    anyhow::bail!("{}", v["error"].as_str().unwrap_or("the licence service refused the refresh"));
+                    let v: serde_json::Value =
+                        serde_json::from_str(&r.into_string().unwrap_or_default())
+                            .unwrap_or_default();
+                    anyhow::bail!(
+                        "{}",
+                        v["error"]
+                            .as_str()
+                            .unwrap_or("the licence service refused the refresh")
+                    );
                 }
                 Err(e) => anyhow::bail!("cannot reach the licence service: {}", e),
             };
-            let key = body["key"].as_str().ok_or_else(|| anyhow::anyhow!("unexpected reply from the licence service"))?;
-            let (l, path) = crossfoot_licence::save_key(key).map_err(|e| anyhow::anyhow!("{}", e))?;
-            println!("Licence {} refreshed: paid through {}. Saved to {}.", l.id, ymd(l.paid_through), path.display());
+            let key = body["key"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("unexpected reply from the licence service"))?;
+            let (l, path) =
+                crossfoot_licence::save_key(key).map_err(|e| anyhow::anyhow!("{}", e))?;
+            println!(
+                "Licence {} refreshed: paid through {}. Saved to {}.",
+                l.id,
+                ymd(l.paid_through),
+                path.display()
+            );
         }
     }
     Ok(())
 }
 
 /// Run the CLI with the given rule pack providers (none in the community build).
-pub fn main_with(packs: Vec<std::sync::Arc<dyn crossfoot_core::rules::RulePack>>) -> anyhow::Result<()> {
+pub fn main_with(
+    packs: Vec<std::sync::Arc<dyn crossfoot_core::rules::RulePack>>,
+) -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let user_cache = std::env::var_os("CROSSFOOT_CACHE").map(PathBuf::from).unwrap_or_else(|| {
-        let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache"));
-        base.join("crossfoot").join("taxonomies")
-    });
+    let user_cache = std::env::var_os("CROSSFOOT_CACHE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let base = std::env::var_os("XDG_CACHE_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache")
+                });
+            base.join("crossfoot").join("taxonomies")
+        });
     let mut resolver = default_resolver(&cli.cache).with_write_cache(user_cache);
     for p in &cli.packages {
         let bytes = std::fs::read(p)?;
-        resolver.add_taxonomy_package(&p.to_string_lossy(), &bytes).map_err(|e| anyhow::anyhow!("{}: {}", p.display(), e))?;
+        resolver
+            .add_taxonomy_package(&p.to_string_lossy(), &bytes)
+            .map_err(|e| anyhow::anyhow!("{}: {}", p.display(), e))?;
     }
     if !cli.offline {
         resolver = resolver.with_fetcher(Box::new(|url: &str| {
-            let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(60)).user_agent(concat!("crossfoot/", env!("CARGO_PKG_VERSION"))).build();
+            let agent = ureq::AgentBuilder::new()
+                .timeout(std::time::Duration::from_secs(60))
+                .user_agent(concat!("crossfoot/", env!("CARGO_PKG_VERSION")))
+                .build();
             let try_get = |u: &str| -> Option<Vec<u8>> {
                 let resp = agent.get(u).call().ok()?;
                 let mut buf = Vec::new();
                 std::io::Read::read_to_end(&mut resp.into_reader(), &mut buf).ok()?;
                 Some(buf)
             };
-            try_get(url).or_else(|| url.strip_prefix("http://").and_then(|r| try_get(&format!("https://{}", r))))
+            try_get(url).or_else(|| {
+                url.strip_prefix("http://")
+                    .and_then(|r| try_get(&format!("https://{}", r)))
+            })
         }));
     }
     let engine = Engine::new(Arc::new(resolver)).with_rule_packs(packs);
@@ -175,7 +235,14 @@ pub fn main_with(packs: Vec<std::sync::Arc<dyn crossfoot_core::rules::RulePack>>
     }
     match cli.cmd {
         Cmd::Licence { .. } => unreachable!(),
-        Cmd::Validate { files, json, calc, no_dimensions, formula, rules } => {
+        Cmd::Validate {
+            files,
+            json,
+            calc,
+            no_dimensions,
+            formula,
+            rules,
+        } => {
             if formula || !rules.is_empty() {
                 refresh_revocations();
                 let ent = entitlements()?;
@@ -209,7 +276,14 @@ pub fn main_with(packs: Vec<std::sync::Arc<dyn crossfoot_core::rules::RulePack>>
                 }
                 let errors = diags.iter().filter(|d| d.is_error()).count();
                 let facts: usize = loaded.instances.iter().map(|i| i.facts.len()).sum();
-                eprintln!("{} facts, {} DTS documents, {} concepts — {} error(s), {} other message(s)", facts, loaded.dts.documents.len(), loaded.dts.concepts.len(), errors, diags.len() - errors);
+                eprintln!(
+                    "{} facts, {} DTS documents, {} concepts — {} error(s), {} other message(s)",
+                    facts,
+                    loaded.dts.documents.len(),
+                    loaded.dts.concepts.len(),
+                    errors,
+                    diags.len() - errors
+                );
             }
             if diags.iter().any(|d| d.is_error()) {
                 std::process::exit(1);

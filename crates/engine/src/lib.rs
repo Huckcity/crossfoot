@@ -26,7 +26,14 @@ pub struct ValidateOptions {
 
 impl Default for ValidateOptions {
     fn default() -> Self {
-        ValidateOptions { xbrl21: true, dimensions: true, calc: Some(CalcMode::Xbrl21), inline: true, formula: false, rules: vec![] }
+        ValidateOptions {
+            xbrl21: true,
+            dimensions: true,
+            calc: Some(CalcMode::Xbrl21),
+            inline: true,
+            formula: false,
+            rules: vec![],
+        }
     }
 }
 
@@ -71,7 +78,10 @@ pub fn standard_dir() -> PathBuf {
             }
         }
     }
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/standard"))
+    PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../resources/standard"
+    ))
 }
 
 /// A resolver with the standard schemas and optional extra cache directories.
@@ -89,24 +99,40 @@ pub fn default_resolver(cache_dirs: &[PathBuf]) -> StdResolver {
 
 impl Engine {
     pub fn new(resolver: Arc<dyn Resolver>) -> Engine {
-        Engine { resolver, cache: Arc::new(DocCache::new()), rule_packs: Vec::new() }
+        Engine {
+            resolver,
+            cache: Arc::new(DocCache::new()),
+            rule_packs: Vec::new(),
+        }
     }
 
     /// Register rule pack providers.
-    pub fn with_rule_packs(mut self, packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>) -> Engine {
+    pub fn with_rule_packs(
+        mut self,
+        packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>,
+    ) -> Engine {
         self.rule_packs = packs;
         self
     }
 
     fn parse_entry(&self, uri: &str) -> Result<Arc<crossfoot_core::Document>, Diagnostic> {
-        let bytes = self.resolver.fetch(uri).map_err(|e| Diagnostic::error("IOerror", format!("cannot load {}: {}", uri, e)))?;
-        crossfoot_core::xml::parse(uri, &bytes, &Default::default()).map(Arc::new).map_err(|e| {
-            Diagnostic::error("xmlSyntax", format!("{} is not well-formed XML: {}", uri, e.message)).at_loc(Some(crossfoot_core::Location {
-                uri: uri.into(),
-                line: e.line,
-                col: e.col,
-            }))
-        })
+        let bytes = self
+            .resolver
+            .fetch(uri)
+            .map_err(|e| Diagnostic::error("IOerror", format!("cannot load {}: {}", uri, e)))?;
+        crossfoot_core::xml::parse(uri, &bytes, &Default::default())
+            .map(Arc::new)
+            .map_err(|e| {
+                Diagnostic::error(
+                    "xmlSyntax",
+                    format!("{} is not well-formed XML: {}", uri, e.message),
+                )
+                .at_loc(Some(crossfoot_core::Location {
+                    uri: uri.into(),
+                    line: e.line,
+                    col: e.col,
+                }))
+            })
     }
 
     /// Load entry documents (absolute URIs or paths). Several inline documents form one set.
@@ -136,30 +162,52 @@ impl Engine {
             let bytes = match self.resolver.fetch(e) {
                 Ok(b) => b,
                 Err(err) => {
-                    diags.push(Diagnostic::error("IOerror", format!("cannot load {}: {}", e, err)));
+                    diags.push(Diagnostic::error(
+                        "IOerror",
+                        format!("cannot load {}: {}", e, err),
+                    ));
                     continue;
                 }
             };
-            let before: std::collections::HashSet<String> = overlay.pkg.mem_uris().into_iter().collect();
+            let before: std::collections::HashSet<String> =
+                overlay.pkg.mem_uris().into_iter().collect();
             if let Err(err) = overlay.pkg.add_taxonomy_package(e, &bytes) {
-                diags.push(Diagnostic::error("rpe:invalidArchiveFormat", format!("{} is not a readable zip: {}", e, err)));
+                diags.push(Diagnostic::error(
+                    "rpe:invalidArchiveFormat",
+                    format!("{} is not a readable zip: {}", e, err),
+                ));
                 continue;
             }
-            let added: Vec<String> = overlay.pkg.mem_uris().into_iter().filter(|u| !before.contains(u)).collect();
+            let added: Vec<String> = overlay
+                .pkg
+                .mem_uris()
+                .into_iter()
+                .filter(|u| !before.contains(u))
+                .collect();
             docs.extend(package_reports(&added));
             if !added.iter().any(|u| u.contains("/reports/")) {
-                diags.push(Diagnostic::error("rpe:missingReportsDirectory", format!("{} has no reports directory", e)));
+                diags.push(Diagnostic::error(
+                    "rpe:missingReportsDirectory",
+                    format!("{} has no reports directory", e),
+                ));
             }
         }
-        let sub = Engine { resolver: Arc::new(overlay), cache: self.cache.clone(), rule_packs: self.rule_packs.clone() };
+        let sub = Engine {
+            resolver: Arc::new(overlay),
+            cache: self.cache.clone(),
+            rule_packs: self.rule_packs.clone(),
+        };
         let mut loaded = sub.load_plain(&docs);
         diags.append(&mut loaded.diags);
         loaded.diags = diags;
         loaded.entries = entries.to_vec();
-        loaded.package = entries.iter().find(|e| {
-            let l = e.to_ascii_lowercase();
-            l.ends_with(".zip") || l.ends_with(".xbri") || l.ends_with(".xbr")
-        }).cloned();
+        loaded.package = entries
+            .iter()
+            .find(|e| {
+                let l = e.to_ascii_lowercase();
+                l.ends_with(".zip") || l.ends_with(".xbri") || l.ends_with(".xbr")
+            })
+            .cloned();
         loaded
     }
 
@@ -173,15 +221,30 @@ impl Engine {
             }
         }
         if docs.is_empty() {
-            return Loaded { entries: entries.to_vec(), package: None, kind: InputKind::Unknown, dts: Dts::empty(), instances: vec![], diags, inline: None };
+            return Loaded {
+                entries: entries.to_vec(),
+                package: None,
+                kind: InputKind::Unknown,
+                dts: Dts::empty(),
+                instances: vec![],
+                diags,
+                inline: None,
+            };
         }
-        let inline_docs: Vec<_> = docs.iter().filter(|d| crossfoot_inline::is_inline(d)).cloned().collect();
+        let inline_docs: Vec<_> = docs
+            .iter()
+            .filter(|d| crossfoot_inline::is_inline(d))
+            .cloned()
+            .collect();
         if !inline_docs.is_empty() {
             let set = crossfoot_inline::load_document_set(inline_docs);
             let mut refs: Vec<String> = Vec::new();
             // The DTS comes from the default target's references (what Arelle loads); other
             // targets fall back to theirs only when the default target has none.
-            let source = set.instances.iter().find(|i| !i.schema_refs.is_empty() || !i.linkbase_refs.is_empty());
+            let source = set
+                .instances
+                .iter()
+                .find(|i| !i.schema_refs.is_empty() || !i.linkbase_refs.is_empty());
             for inst in source.into_iter() {
                 for r in inst.schema_refs.iter().chain(inst.linkbase_refs.iter()) {
                     if !refs.contains(&r.to_string()) {
@@ -189,16 +252,30 @@ impl Engine {
                     }
                 }
             }
-            let (dts, d2) = crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &Default::default());
+            let (dts, d2) =
+                crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &Default::default());
             diags.extend(d2);
             diags.extend(set.diags.iter().cloned());
             let instances = set.instances.iter().map(clone_instance).collect();
-            return Loaded { entries: entries.to_vec(), package: None, kind: InputKind::Inline, dts, instances, diags, inline: Some(set) };
+            return Loaded {
+                entries: entries.to_vec(),
+                package: None,
+                kind: InputKind::Inline,
+                dts,
+                instances,
+                diags,
+                inline: Some(set),
+            };
         }
         let first = docs[0].clone();
         let kind = match first.document_element() {
             Some(r) if r.is(crossfoot_core::ns::XBRLI, "xbrl") => InputKind::Instance,
-            Some(r) if r.is(crossfoot_core::xsd::XS, "schema") || r.is(crossfoot_core::ns::LINK, "linkbase") => InputKind::Taxonomy,
+            Some(r)
+                if r.is(crossfoot_core::xsd::XS, "schema")
+                    || r.is(crossfoot_core::ns::LINK, "linkbase") =>
+            {
+                InputKind::Taxonomy
+            }
             _ => InputKind::Unknown,
         };
         match kind {
@@ -206,7 +283,12 @@ impl Engine {
                 let mut refs: Vec<String> = Vec::new();
                 if let Some(root) = first.document_element() {
                     for n in root.elements() {
-                        if n.ns() == crossfoot_core::ns::LINK && matches!(n.local(), "schemaRef" | "linkbaseRef" | "roleRef" | "arcroleRef") {
+                        if n.ns() == crossfoot_core::ns::LINK
+                            && matches!(
+                                n.local(),
+                                "schemaRef" | "linkbaseRef" | "roleRef" | "arcroleRef"
+                            )
+                        {
                             if let Some(h) = n.attr(crossfoot_core::ns::XLINK, "href") {
                                 refs.push(crossfoot_core::xml::resolve_uri(&n.base_uri(), h));
                             }
@@ -219,23 +301,50 @@ impl Engine {
                         let toks: Vec<&str> = sl.split_whitespace().collect();
                         for pair in toks.chunks(2) {
                             if pair.len() == 2 {
-                                extra.push(crossfoot_core::xml::resolve_uri(&root.base_uri(), pair[1]));
+                                extra.push(crossfoot_core::xml::resolve_uri(
+                                    &root.base_uri(),
+                                    pair[1],
+                                ));
                             }
                         }
                     }
                 }
-                let opts = crossfoot_dts::DtsOptions { extra_schemas: extra, ..Default::default() };
+                let opts = crossfoot_dts::DtsOptions {
+                    extra_schemas: extra,
+                    ..Default::default()
+                };
                 let (dts, d2) = crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &opts);
                 diags.extend(d2);
                 let (inst, d3) = crossfoot_instance::load_instance(first, &dts);
                 diags.extend(d3);
-                Loaded { entries: entries.to_vec(), package: None, kind, dts, instances: vec![inst], diags, inline: None }
+                Loaded {
+                    entries: entries.to_vec(),
+                    package: None,
+                    kind,
+                    dts,
+                    instances: vec![inst],
+                    diags,
+                    inline: None,
+                }
             }
             _ => {
-                let (dts, d2) = crossfoot_dts::discover(entries, &*self.resolver, &self.cache, &Default::default());
+                let (dts, d2) = crossfoot_dts::discover(
+                    entries,
+                    &*self.resolver,
+                    &self.cache,
+                    &Default::default(),
+                );
                 diags.extend(d2);
                 let _ = DocKind::Schema;
-                Loaded { entries: entries.to_vec(), package: None, kind, dts, instances: vec![], diags, inline: None }
+                Loaded {
+                    entries: entries.to_vec(),
+                    package: None,
+                    kind,
+                    dts,
+                    instances: vec![],
+                    diags,
+                    inline: None,
+                }
             }
         }
     }
@@ -268,11 +377,26 @@ impl Engine {
             }
         }
         if !opts.rules.is_empty() {
-            let ctx = crossfoot_core::rules::RuleContext { dts, instances: &loaded.instances, entries: &loaded.entries, package: loaded.package.as_deref() };
+            let ctx = crossfoot_core::rules::RuleContext {
+                dts,
+                instances: &loaded.instances,
+                entries: &loaded.entries,
+                package: loaded.package.as_deref(),
+            };
             for pack in &opts.rules {
-                match self.rule_packs.iter().find(|p| p.names().contains(&pack.as_str())) {
+                match self
+                    .rule_packs
+                    .iter()
+                    .find(|p| p.names().contains(&pack.as_str()))
+                {
                     Some(p) => out.extend(p.run(pack, &ctx)),
-                    None => out.push(Diagnostic::error("crossfoot:rulePackUnavailable", format!("rule pack '{}' is part of Crossfoot Pro and is not in this build", pack))),
+                    None => out.push(Diagnostic::error(
+                        "crossfoot:rulePackUnavailable",
+                        format!(
+                            "rule pack '{}' is part of Crossfoot Pro and is not in this build",
+                            pack
+                        ),
+                    )),
                 }
             }
         }
@@ -291,7 +415,11 @@ impl Engine {
             facts.extend(canonical::dump(&loaded.dts, inst));
         }
         facts.sort();
-        let mut errors: Vec<String> = diags.iter().filter(|d| d.is_error()).map(|d| d.code.to_string()).collect();
+        let mut errors: Vec<String> = diags
+            .iter()
+            .filter(|d| d.is_error())
+            .map(|d| d.code.to_string())
+            .collect();
         errors.sort();
         canonical::CanonDump { facts, errors }
     }
@@ -303,11 +431,16 @@ impl Engine {
 pub fn package_reports(uris: &[String]) -> Vec<String> {
     let is_report = |u: &str| {
         let l = u.to_ascii_lowercase();
-        [".html", ".xhtml", ".htm", ".xbrl", ".xml"].iter().any(|x| l.ends_with(x)) && !l.contains("/meta-inf/")
+        [".html", ".xhtml", ".htm", ".xbrl", ".xml"]
+            .iter()
+            .any(|x| l.ends_with(x))
+            && !l.contains("/meta-inf/")
     };
     let mut out: Vec<String> = Vec::new();
     for u in uris {
-        let Some(i) = u.find("/reports/") else { continue };
+        let Some(i) = u.find("/reports/") else {
+            continue;
+        };
         let rest = &u[i + 9..];
         if !is_report(u) {
             continue;

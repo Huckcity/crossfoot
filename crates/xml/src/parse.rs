@@ -3,7 +3,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::{is_name_char, is_name_start, Atom, Attribute, Document, NodeData, NodeId, NodeKind, QName, XmlError, NONE, XMLNS_NS, XML_NS};
+use crate::{
+    is_name_char, is_name_start, Atom, Attribute, Document, NodeData, NodeId, NodeKind, QName,
+    XmlError, NONE, XMLNS_NS, XML_NS,
+};
 
 #[derive(Clone, Debug)]
 pub struct ParseOptions {
@@ -15,7 +18,10 @@ pub struct ParseOptions {
 
 impl Default for ParseOptions {
     fn default() -> Self {
-        ParseOptions { strip_whitespace_text: false, index_ids: true }
+        ParseOptions {
+            strip_whitespace_text: false,
+            index_ids: true,
+        }
     }
 }
 
@@ -34,13 +40,23 @@ fn err_at(src: &str, pos: usize, msg: impl Into<String>) -> XmlError {
     let before = &src[..pos];
     let line = before.matches('\n').count() as u32 + 1;
     let col = (pos - before.rfind('\n').map(|i| i + 1).unwrap_or(0)) as u32 + 1;
-    XmlError { message: msg.into(), line, col }
+    XmlError {
+        message: msg.into(),
+        line,
+        col,
+    }
 }
 
 fn decode(bytes: &[u8]) -> Result<(String, &'static str), XmlError> {
-    let e = |m: &str| XmlError { message: m.to_string(), line: 1, col: 1 };
+    let e = |m: &str| XmlError {
+        message: m.to_string(),
+        line: 1,
+        col: 1,
+    };
     if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        return String::from_utf8(bytes[3..].to_vec()).map(|s| (s, "UTF-8")).map_err(|_| e("invalid UTF-8"));
+        return String::from_utf8(bytes[3..].to_vec())
+            .map(|s| (s, "UTF-8"))
+            .map_err(|_| e("invalid UTF-8"));
     }
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
         let le = bytes[0] == 0xFF;
@@ -48,23 +64,43 @@ fn decode(bytes: &[u8]) -> Result<(String, &'static str), XmlError> {
             .as_chunks::<2>()
             .0
             .iter()
-            .map(|c| if le { u16::from_le_bytes(*c) } else { u16::from_be_bytes(*c) })
+            .map(|c| {
+                if le {
+                    u16::from_le_bytes(*c)
+                } else {
+                    u16::from_be_bytes(*c)
+                }
+            })
             .collect();
-        return String::from_utf16(&units).map(|s| (s, "UTF-16")).map_err(|_| e("invalid UTF-16"));
+        return String::from_utf16(&units)
+            .map(|s| (s, "UTF-16"))
+            .map_err(|_| e("invalid UTF-16"));
     }
-    if bytes.starts_with(&[0x3C, 0x00, 0x3F, 0x00]) || bytes.starts_with(&[0x00, 0x3C, 0x00, 0x3F]) {
+    if bytes.starts_with(&[0x3C, 0x00, 0x3F, 0x00]) || bytes.starts_with(&[0x00, 0x3C, 0x00, 0x3F])
+    {
         let le = bytes[0] == 0x3C;
         let units: Vec<u16> = bytes
             .as_chunks::<2>()
             .0
             .iter()
-            .map(|c| if le { u16::from_le_bytes(*c) } else { u16::from_be_bytes(*c) })
+            .map(|c| {
+                if le {
+                    u16::from_le_bytes(*c)
+                } else {
+                    u16::from_be_bytes(*c)
+                }
+            })
             .collect();
-        return String::from_utf16(&units).map(|s| (s, "UTF-16")).map_err(|_| e("invalid UTF-16"));
+        return String::from_utf16(&units)
+            .map(|s| (s, "UTF-16"))
+            .map_err(|_| e("invalid UTF-16"));
     }
     // look at declared encoding
     let head = &bytes[..bytes.len().min(200)];
-    let head_s: String = head.iter().map(|&b| if b < 128 { b as char } else { '?' }).collect();
+    let head_s: String = head
+        .iter()
+        .map(|&b| if b < 128 { b as char } else { '?' })
+        .collect();
     let mut enc = "UTF-8";
     if head_s.starts_with("<?xml") {
         if let Some(i) = head_s.find("encoding") {
@@ -91,7 +127,11 @@ fn decode(bytes: &[u8]) -> Result<(String, &'static str), XmlError> {
                 let pos = err.valid_up_to();
                 let s = String::from_utf8_lossy(&bytes[..pos]);
                 let line = s.matches('\n').count() as u32 + 1;
-                Err(XmlError { message: "invalid UTF-8 byte sequence".into(), line, col: 1 })
+                Err(XmlError {
+                    message: "invalid UTF-8 byte sequence".into(),
+                    line,
+                    col: 1,
+                })
             }
         },
     }
@@ -99,10 +139,11 @@ fn decode(bytes: &[u8]) -> Result<(String, &'static str), XmlError> {
 
 fn cp1252(b: u8) -> char {
     const HI: [char; 32] = [
-        '\u{20AC}', '\u{81}', '\u{201A}', '\u{192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2C6}', '\u{2030}',
-        '\u{160}', '\u{2039}', '\u{152}', '\u{8D}', '\u{17D}', '\u{8F}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201C}',
-        '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{2DC}', '\u{2122}', '\u{161}', '\u{203A}', '\u{153}', '\u{9D}',
-        '\u{17E}', '\u{178}',
+        '\u{20AC}', '\u{81}', '\u{201A}', '\u{192}', '\u{201E}', '\u{2026}', '\u{2020}',
+        '\u{2021}', '\u{2C6}', '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8D}', '\u{17D}',
+        '\u{8F}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}',
+        '\u{2014}', '\u{2DC}', '\u{2122}', '\u{161}', '\u{203A}', '\u{153}', '\u{9D}', '\u{17E}',
+        '\u{178}',
     ];
     if (0x80..0xA0).contains(&b) {
         HI[(b - 0x80) as usize]
@@ -194,7 +235,13 @@ impl<'s> Builder<'s> {
         Ok(&self.src[start..end])
     }
 
-    fn push_node(&mut self, kind: NodeKind, name: Option<QName>, text: Option<Atom>, offset: u32) -> u32 {
+    fn push_node(
+        &mut self,
+        kind: NodeKind,
+        name: Option<QName>,
+        text: Option<Atom>,
+        offset: u32,
+    ) -> u32 {
         let id = self.nodes.len() as u32;
         let parent = *self.stack.last().unwrap_or(&NONE);
         let mut prev = NONE;
@@ -233,7 +280,9 @@ impl<'s> Builder<'s> {
             return;
         }
         let t = std::mem::take(&mut self.text_buf);
-        if self.opts.strip_whitespace_text && t.chars().all(|c| matches!(c, ' ' | '\t' | '\n' | '\r')) {
+        if self.opts.strip_whitespace_text
+            && t.chars().all(|c| matches!(c, ' ' | '\t' | '\n' | '\r'))
+        {
             return;
         }
         if self.stack.len() <= 1 {
@@ -275,7 +324,9 @@ impl<'s> Builder<'s> {
             match c {
                 '&' => {
                     let rest = &raw[i + 1..];
-                    let end = rest.find(';').ok_or_else(|| err_at(self.src, at, "unterminated reference"))?;
+                    let end = rest
+                        .find(';')
+                        .ok_or_else(|| err_at(self.src, at, "unterminated reference"))?;
                     let r = &rest[..end];
                     if let Some(num) = r.strip_prefix('#') {
                         let v = if let Some(h) = num.strip_prefix('x') {
@@ -283,10 +334,19 @@ impl<'s> Builder<'s> {
                         } else {
                             num.parse::<u32>()
                         }
-                        .map_err(|_| err_at(self.src, at, format!("bad character reference &{};", r)))?;
-                        let ch = char::from_u32(v)
-                            .filter(|&c| is_xml_char(c))
-                            .ok_or_else(|| err_at(self.src, at, format!("invalid character reference &{};", r)))?;
+                        .map_err(|_| {
+                            err_at(self.src, at, format!("bad character reference &{};", r))
+                        })?;
+                        let ch =
+                            char::from_u32(v)
+                                .filter(|&c| is_xml_char(c))
+                                .ok_or_else(|| {
+                                    err_at(
+                                        self.src,
+                                        at,
+                                        format!("invalid character reference &{};", r),
+                                    )
+                                })?;
                         out.push(ch);
                     } else {
                         match r {
@@ -296,13 +356,16 @@ impl<'s> Builder<'s> {
                             "quot" => out.push('"'),
                             "apos" => out.push('\''),
                             _ => {
-                                let v = self
-                                    .entities
-                                    .get(r)
-                                    .ok_or_else(|| err_at(self.src, at, format!("undeclared entity &{};", r)))?;
+                                let v = self.entities.get(r).ok_or_else(|| {
+                                    err_at(self.src, at, format!("undeclared entity &{};", r))
+                                })?;
                                 let exp = self.expand(v, attr, at, depth + 1)?;
                                 if attr && exp.contains('<') {
-                                    return Err(err_at(self.src, at, "'<' in attribute value via entity"));
+                                    return Err(err_at(
+                                        self.src,
+                                        at,
+                                        "'<' in attribute value via entity",
+                                    ));
                                 }
                                 out.push_str(&exp);
                             }
@@ -386,7 +449,9 @@ impl<'s> Builder<'s> {
             if q == '"' || q == '\'' {
                 if let Some(end) = after[1..].find(q) {
                     let val = &after[1..1 + end];
-                    self.entities.entry(name.to_string()).or_insert_with(|| val.to_string());
+                    self.entities
+                        .entry(name.to_string())
+                        .or_insert_with(|| val.to_string());
                 }
             }
         }
@@ -399,10 +464,16 @@ impl<'s> Builder<'s> {
         self.push_node(NodeKind::Document, None, None, 0);
         self.stack.push(0);
         if self.starts("<?xml") && self.src[5..].starts_with(|c: char| c.is_whitespace()) {
-            let end = self.rest().find("?>").ok_or_else(|| self.err("unterminated XML declaration"))?;
+            let end = self
+                .rest()
+                .find("?>")
+                .ok_or_else(|| self.err("unterminated XML declaration"))?;
             let decl = &self.rest()[5..end];
             if let Some(i) = decl.find("version") {
-                let r = decl[i + 7..].trim_start().trim_start_matches('=').trim_start();
+                let r = decl[i + 7..]
+                    .trim_start()
+                    .trim_start_matches('=')
+                    .trim_start();
                 if r.len() > 1 {
                     let q = r.as_bytes()[0] as char;
                     version = r[1..].split(q).next().unwrap_or("1.0").to_string();
@@ -456,7 +527,10 @@ impl<'s> Builder<'s> {
                 } else if self.starts("<![CDATA[") {
                     let start = self.pos;
                     self.pos += 9;
-                    let end = self.rest().find("]]>").ok_or_else(|| self.err("unterminated CDATA"))?;
+                    let end = self
+                        .rest()
+                        .find("]]>")
+                        .ok_or_else(|| self.err("unterminated CDATA"))?;
                     let s = &self.src[self.pos..self.pos + end];
                     self.add_text(s, start);
                     self.pos += end + 3;
@@ -469,15 +543,27 @@ impl<'s> Builder<'s> {
                 }
             } else {
                 let start = self.pos;
-                let end = self.rest().find('<').map(|i| self.pos + i).unwrap_or(self.src.len());
+                let end = self
+                    .rest()
+                    .find('<')
+                    .map(|i| self.pos + i)
+                    .unwrap_or(self.src.len());
                 let raw = &self.src[start..end];
                 if raw.contains("]]>") {
                     return Err(err_at(self.src, start, "']]>' in content"));
                 }
                 if let Some(bad) = raw.chars().find(|&c| !is_xml_char(c)) {
-                    return Err(err_at(self.src, start, format!("invalid character U+{:04X}", bad as u32)));
+                    return Err(err_at(
+                        self.src,
+                        start,
+                        format!("invalid character U+{:04X}", bad as u32),
+                    ));
                 }
-                let text = if raw.contains('&') { self.expand(raw, false, start, 0)? } else { raw.to_string() };
+                let text = if raw.contains('&') {
+                    self.expand(raw, false, start, 0)?
+                } else {
+                    raw.to_string()
+                };
                 if raw.contains('&') && text.contains('<') {
                     // markup from entity: re-parse is out of scope; keep as text
                 }
@@ -498,7 +584,10 @@ impl<'s> Builder<'s> {
     fn comment(&mut self) -> Result<(), XmlError> {
         let start = self.pos;
         self.pos += 4;
-        let end = self.rest().find("-->").ok_or_else(|| self.err("unterminated comment"))?;
+        let end = self
+            .rest()
+            .find("-->")
+            .ok_or_else(|| self.err("unterminated comment"))?;
         let body = &self.src[self.pos..self.pos + end];
         if body.contains("--") || body.ends_with('-') {
             return Err(self.err("'--' inside comment"));
@@ -516,12 +605,20 @@ impl<'s> Builder<'s> {
         if target.eq_ignore_ascii_case("xml") {
             return Err(self.err("reserved PI target 'xml'"));
         }
-        let end = self.rest().find("?>").ok_or_else(|| self.err("unterminated processing instruction"))?;
+        let end = self
+            .rest()
+            .find("?>")
+            .ok_or_else(|| self.err("unterminated processing instruction"))?;
         let data = self.src[self.pos..self.pos + end].trim_start().to_string();
         self.pos += end + 2;
         let name = QName::new("", &target);
         let a: Atom = Arc::from(data.as_str());
-        self.push_node(NodeKind::ProcessingInstruction, Some(name), Some(a), start as u32);
+        self.push_node(
+            NodeKind::ProcessingInstruction,
+            Some(name),
+            Some(a),
+            start as u32,
+        );
         Ok(())
     }
 
@@ -555,17 +652,26 @@ impl<'s> Builder<'s> {
             self.skip_ws();
             self.expect("=")?;
             self.skip_ws();
-            let q = self.peek().ok_or_else(|| self.err("expected attribute value"))?;
+            let q = self
+                .peek()
+                .ok_or_else(|| self.err("expected attribute value"))?;
             if q != '"' && q != '\'' {
                 return Err(self.err("attribute value must be quoted"));
             }
             self.pos += 1;
-            let vend = self.rest().find(q).ok_or_else(|| self.err("unterminated attribute value"))?;
+            let vend = self
+                .rest()
+                .find(q)
+                .ok_or_else(|| self.err("unterminated attribute value"))?;
             let raw = &self.src[self.pos..self.pos + vend];
             let vat = self.pos;
             self.pos += vend + 1;
             if let Some(bad) = raw.chars().find(|&c| !is_xml_char(c)) {
-                return Err(err_at(self.src, vat, format!("invalid character U+{:04X}", bad as u32)));
+                return Err(err_at(
+                    self.src,
+                    vat,
+                    format!("invalid character U+{:04X}", bad as u32),
+                ));
             }
             let value = self.expand(raw, true, vat, 0)?;
             if an == "xmlns" {
@@ -578,7 +684,10 @@ impl<'s> Builder<'s> {
                 if value.is_empty() {
                     return Err(self.err(format!("empty namespace for prefix '{}'", p)));
                 }
-                if p == "xmlns" || (p == "xml" && value != XML_NS) || (p != "xml" && (value == XML_NS || value == XMLNS_NS)) {
+                if p == "xmlns"
+                    || (p == "xml" && value != XML_NS)
+                    || (p != "xml" && (value == XML_NS || value == XMLNS_NS))
+                {
                     return Err(self.err("reserved namespace prefix misuse"));
                 }
                 if p.contains(':') {
@@ -597,7 +706,12 @@ impl<'s> Builder<'s> {
                     }
                     None => (String::new(), an.to_string()),
                 };
-                raw_attrs.push(RawAttr { prefix, local, value, offset: aoff });
+                raw_attrs.push(RawAttr {
+                    prefix,
+                    local,
+                    value,
+                    offset: aoff,
+                });
             }
         }
         // namespace scope
@@ -611,7 +725,11 @@ impl<'s> Builder<'s> {
         let (prefix, local) = match qname.split_once(':') {
             Some((p, l)) => {
                 if p.is_empty() || l.is_empty() || l.contains(':') {
-                    return Err(err_at(self.src, start, format!("malformed element name '{}'", qname)));
+                    return Err(err_at(
+                        self.src,
+                        start,
+                        format!("malformed element name '{}'", qname),
+                    ));
                 }
                 (p, l)
             }
@@ -620,11 +738,21 @@ impl<'s> Builder<'s> {
         let ns = match self.lookup_ns(prefix) {
             Some(u) => u,
             None if prefix.is_empty() => Arc::from(""),
-            None => return Err(err_at(self.src, start, format!("undeclared namespace prefix '{}'", prefix))),
+            None => {
+                return Err(err_at(
+                    self.src,
+                    start,
+                    format!("undeclared namespace prefix '{}'", prefix),
+                ))
+            }
         };
         let lname = self.atom(local);
         let pname = self.atom(prefix);
-        let name = QName { ns, local: lname, prefix: pname };
+        let name = QName {
+            ns,
+            local: lname,
+            prefix: pname,
+        };
         let id = self.push_node(NodeKind::Element, Some(name), None, start as u32);
         // attributes
         let attr_start = self.attrs.len() as u32;
@@ -635,23 +763,40 @@ impl<'s> Builder<'s> {
                 match self.lookup_ns(&ra.prefix) {
                     Some(u) => u,
                     None => {
-                        return Err(err_at(self.src, ra.offset as usize, format!("undeclared namespace prefix '{}'", ra.prefix)))
+                        return Err(err_at(
+                            self.src,
+                            ra.offset as usize,
+                            format!("undeclared namespace prefix '{}'", ra.prefix),
+                        ))
                     }
                 }
             };
             let local = self.atom(&ra.local);
             let prefix = self.atom(&ra.prefix);
             let an = QName { ns, local, prefix };
-            if self.attrs[attr_start as usize..].iter().any(|a| a.name == an) {
-                return Err(err_at(self.src, ra.offset as usize, format!("duplicate attribute '{}'", an.lexical())));
+            if self.attrs[attr_start as usize..]
+                .iter()
+                .any(|a| a.name == an)
+            {
+                return Err(err_at(
+                    self.src,
+                    ra.offset as usize,
+                    format!("duplicate attribute '{}'", an.lexical()),
+                ));
             }
             let value: Atom = Arc::from(ra.value.as_str());
-            if self.opts.index_ids && ((an.ns.is_empty() && &*an.local == "id") || an.is(XML_NS, "id")) {
+            if self.opts.index_ids
+                && ((an.ns.is_empty() && &*an.local == "id") || an.is(XML_NS, "id"))
+            {
                 let key = value.trim().to_string();
                 let key: Atom = Arc::from(key.as_str());
                 self.ids.entry(key).or_insert(NodeId(id));
             }
-            self.attrs.push(Attribute { name: an, value, offset: ra.offset });
+            self.attrs.push(Attribute {
+                name: an,
+                value,
+                offset: ra.offset,
+            });
         }
         let attr_end = self.attrs.len() as u32;
         let ns_start = self.nsdecls.len() as u32;
@@ -680,14 +825,25 @@ impl<'s> Builder<'s> {
         let name = self.name()?;
         self.skip_ws();
         self.expect(">")?;
-        let id = self.stack.pop().ok_or_else(|| err_at(self.src, start, "unexpected end tag"))?;
+        let id = self
+            .stack
+            .pop()
+            .ok_or_else(|| err_at(self.src, start, "unexpected end tag"))?;
         if id == 0 {
             return Err(err_at(self.src, start, "unexpected end tag"));
         }
         let open = self.nodes[id as usize].name.as_ref().unwrap();
-        let open_lex = if open.prefix.is_empty() { open.local.to_string() } else { format!("{}:{}", open.prefix, open.local) };
+        let open_lex = if open.prefix.is_empty() {
+            open.local.to_string()
+        } else {
+            format!("{}:{}", open.prefix, open.local)
+        };
         if open_lex != name {
-            return Err(err_at(self.src, start, format!("end tag '{}' does not match '{}'", name, open_lex)));
+            return Err(err_at(
+                self.src,
+                start,
+                format!("end tag '{}' does not match '{}'", name, open_lex),
+            ));
         }
         self.ns_stack.truncate(self.ns_marks.pop().unwrap());
         let end = self.nodes.len() as u32 - 1;
@@ -700,7 +856,12 @@ pub fn is_xml_char(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}')
 }
 
-fn parse_inner(uri: &str, text: &str, opts: &ParseOptions, enc: &str) -> Result<Document, XmlError> {
+fn parse_inner(
+    uri: &str,
+    text: &str,
+    opts: &ParseOptions,
+    enc: &str,
+) -> Result<Document, XmlError> {
     // normalize line endings
     let norm;
     let src: &str = if text.contains('\r') {
