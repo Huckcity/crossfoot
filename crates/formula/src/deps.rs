@@ -3,13 +3,23 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crossfoot_core::xml::{Node, NodeKind};
-use crossfoot_core::{QName, ResourceId};
+use crossfoot_core::{Dts, QName, ResourceId};
 
-use crate::eval::Proc;
 use crate::model::*;
 use crate::xp;
 
 fn scan(text: &str, ctx: Node<'_>, out: &mut BTreeSet<QName>) {
+    // parse with the XPath parser, collecting free variables (range variables excluded)
+    let fv = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut sc = xp::static_ctx(ctx, &std::rc::Rc::new(std::collections::HashMap::new()), &std::rc::Rc::new(std::collections::HashMap::new()));
+    sc.free_vars = Some(fv.clone());
+    sc.lenient_fns = true;
+    if crossfoot_xpath::xpath::XPath::compile(text, &sc).is_ok() {
+        for q in fv.borrow().iter() {
+            out.insert(xp::cq(q));
+        }
+        return;
+    }
     let b = text.as_bytes();
     let mut i = 0;
     let mut in_str: Option<u8> = None;
@@ -99,16 +109,16 @@ fn refs_into(n: Node<'_>, out: &mut BTreeSet<QName>) {
 }
 
 /// All filter resources reachable from a variable (variable-filter, then boolean-filter arcs).
-pub fn filters_of(p: &Proc<'_>, var: ResourceId) -> Vec<ResourceId> {
+pub fn filters_of(m: &Model, dts: &Dts, var: ResourceId) -> Vec<ResourceId> {
     let mut out = Vec::new();
-    let mut stack: Vec<ResourceId> = p.model.var_filters(p.dts, var).into_iter().map(|a| a.filter).collect();
+    let mut stack: Vec<ResourceId> = m.var_filters(dts, var).into_iter().map(|a| a.filter).collect();
     let mut seen = HashSet::new();
     while let Some(f) = stack.pop() {
         if !seen.insert(f) {
             continue;
         }
         out.push(f);
-        for a in p.model.arcs_from(p.dts, f, AR_BOOLEAN_FILTER) {
+        for a in m.arcs_from(dts, f, AR_BOOLEAN_FILTER) {
             stack.push(a.filter);
         }
     }
@@ -116,24 +126,24 @@ pub fn filters_of(p: &Proc<'_>, var: ResourceId) -> Vec<ResourceId> {
 }
 
 /// Variable references of a variable resource including its filters.
-pub fn var_res_refs(p: &Proc<'_>, var: ResourceId) -> BTreeSet<QName> {
-    let mut out = var_refs(p.res_node(var));
-    for f in filters_of(p, var) {
-        out.extend(var_refs(p.res_node(f)));
+pub fn var_res_refs(m: &Model, dts: &Dts, var: ResourceId) -> BTreeSet<QName> {
+    let mut out = var_refs(dts.resource_node(var));
+    for f in filters_of(m, dts, var) {
+        out.extend(var_refs(dts.resource_node(f)));
     }
     out
 }
 
-pub fn var_has_no_deps(p: &Proc<'_>, var: ResourceId) -> bool {
-    let params: HashSet<&QName> = p.model.params.iter().map(|x| &x.name).collect();
-    var_res_refs(p, var).iter().all(|r| params.contains(r))
+pub fn var_has_no_deps(m: &Model, dts: &Dts, var: ResourceId) -> bool {
+    let params: HashSet<&QName> = m.params.iter().map(|x| &x.name).collect();
+    var_res_refs(m, dts, var).iter().all(|r| params.contains(r))
 }
 
 /// Evaluation order of a variable set's variables (indexes into `vs.vars`), Arelle's
 /// algorithm: repeatedly take, in arc order, every variable whose dependencies are ordered.
-pub fn order_vars(p: &Proc<'_>, vs: &VarSet) -> Option<Vec<usize>> {
-    let params: HashSet<QName> = p.model.params.iter().map(|x| x.name.clone()).collect();
-    let deps: Vec<BTreeSet<QName>> = vs.vars.iter().map(|v| var_res_refs(p, v.target)).collect();
+pub fn order_vars(m: &Model, dts: &Dts, vs: &VarSet) -> Option<Vec<usize>> {
+    let params: HashSet<QName> = m.params.iter().map(|x| x.name.clone()).collect();
+    let deps: Vec<BTreeSet<QName>> = vs.vars.iter().map(|v| var_res_refs(m, dts, v.target)).collect();
     let mut ordered: Vec<usize> = Vec::new();
     let mut names: HashSet<QName> = HashSet::new();
     let mut progress = true;
@@ -154,4 +164,9 @@ pub fn order_vars(p: &Proc<'_>, vs: &VarSet) -> Option<Vec<usize>> {
         return None;
     }
     Some(ordered)
+}
+
+/// `$name` references in one expression text, resolved against `ctx`.
+pub fn var_refs_text(ctx: Node<'_>, text: &str, out: &mut BTreeSet<QName>) {
+    scan(text, ctx, out)
 }

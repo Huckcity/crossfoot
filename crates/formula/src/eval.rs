@@ -514,6 +514,19 @@ impl<'a> Proc<'a> {
         let mut vals: Vec<Option<Rc<Seq>>> = vec![None; names.len()];
         {
             let params = self.params.borrow();
+            // variables naming parameters (and parameter arcs) start with the parameter value
+            for (i, n) in names.iter().enumerate() {
+                if let Some(v) = params.get(n) {
+                    vals[i] = Some(v.clone());
+                }
+            }
+            for va in &vs.vars {
+                if self.dts.resource(va.target).element.is(NS_VARIABLE, "parameter") {
+                    if let Some(v) = self.param_value(va.target) {
+                        vals[g[&xp::xq(&va.name)]] = Some(v);
+                    }
+                }
+            }
             for p in &self.model.params {
                 if !g.contains_key(&xp::xq(&p.name)) {
                     g.insert(xp::xq(&p.name), names.len());
@@ -522,8 +535,18 @@ impl<'a> Proc<'a> {
                 }
             }
         }
+        // assertion test expression variables for messages
+        let node = self.res_node(vs.res);
+        for (ns, kind) in [("http://xbrl.org/2008/assertion/value", SetKind::Value), ("http://xbrl.org/2008/assertion/existence", SetKind::Existence)] {
+            let q = QName::new(ns, "test-expression");
+            if vs.kind == kind && !g.contains_key(&xp::xq(&q)) {
+                g.insert(xp::xq(&q), names.len());
+                names.push(q);
+                vals.push(Some(Rc::new(vec![Item::str(node.att("test").unwrap_or(""))])));
+            }
+        }
         let scope = Rc::new(Scope { globals: Rc::new(g), names });
-        let order = match crate::deps::order_vars(self, vs) {
+        let order = match crate::deps::order_vars(&self.model, self.dts, vs) {
             Some(o) => o,
             None => return,
         };
@@ -709,7 +732,7 @@ impl<'a> Proc<'a> {
         if vs.implicit && st.bindings.iter().any(|b| b.kind == VKind::Fact && !b.fallback) {
             let count = facts.len();
             facts = self.implicit_filter(st, vb, facts);
-            let no_deps = crate::deps::var_has_no_deps(self, vb.res);
+            let no_deps = crate::deps::var_has_no_deps(&self.model, self.dts, vb.res);
             if consider_fallback && no_deps && count > 0 && !facts.is_empty() && !st.bindings.is_empty() {
                 let n = vb.defined.len();
                 let mut not_complete = 0;
@@ -904,7 +927,7 @@ impl<'a> Proc<'a> {
         let mut dependent: HashSet<usize> = HashSet::new();
         for (slot, _) in &non_none {
             let Some(b) = st.bindings.iter().find(|b| b.slot == *slot) else { continue };
-            let refs = crate::deps::var_res_refs(self, b.res);
+            let refs = crate::deps::var_res_refs(&self.model, self.dts, b.res);
             for r in refs {
                 if let Some(rb) = st.bindings.iter().find(|x| x.name == r) {
                     if rb.fallback && matching.iter().any(|m| m.iter().any(|(s, v)| *s == rb.slot && v.is_some())) {

@@ -51,7 +51,7 @@ pub struct OutFact {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum RK {
+pub(crate) enum RK {
     Concept,
     Scheme,
     Value,
@@ -72,7 +72,7 @@ enum RK {
 }
 
 #[derive(Clone, Debug)]
-enum RV {
+pub(crate) enum RV {
     Q(QName),
     S(String),
     Node(NodeId),
@@ -81,16 +81,16 @@ enum RV {
 }
 
 #[derive(Default)]
-struct Rules {
-    vals: HashMap<RK, Vec<RV>>,
-    progs: HashMap<RK, Vec<(String, NodeId)>>,
-    typed_xpath: BTreeSet<QName>,
-    conflicts: Vec<String>,
+pub(crate) struct Rules {
+    pub vals: HashMap<RK, Vec<RV>>,
+    pub progs: HashMap<RK, Vec<(String, NodeId)>>,
+    pub typed_xpath: BTreeSet<QName>,
+    pub conflicts: Vec<String>,
 }
 
 const F: &str = NS_FORMULA;
 
-fn compile_rules(node: Node<'_>) -> Rules {
+pub(crate) fn compile_rules(node: Node<'_>) -> Rules {
     let mut r = Rules::default();
     for c in node.elements() {
         compile_rule(&mut r, c);
@@ -240,7 +240,7 @@ fn compile_rule(r: &mut Rules, el: Node<'_>) {
 }
 
 /// Nearest `@source` for an aspect: from its rule element up to the formula element.
-fn rule_source(formula: Node<'_>, rk: &RK) -> Option<QName> {
+pub(crate) fn rule_source(formula: Node<'_>, rk: &RK) -> Option<QName> {
     let elements: Vec<Node<'_>> = formula
         .descendants()
         .filter(|d| d.is_element() && &*d.name().ns == F)

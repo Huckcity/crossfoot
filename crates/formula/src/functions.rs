@@ -361,7 +361,7 @@ impl<'a> Proc<'a> {
                 let f1 = self.fact_arg(a, 0)?;
                 let f2 = self.fact_arg(a, 1)?;
                 let d = qname_arg(a, 2)?;
-                b(crate::aspects::dv_match(self.dim_value(f1, &d), self.dim_value(f2, &d)))
+                b(self.dv_eq(self.dim_value(f1, &d), self.dim_value(f2, &d)))
             }
             "precision" | "decimals" => {
                 let f = self.fact_arg(a, 0)?;

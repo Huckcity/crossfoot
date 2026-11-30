@@ -81,7 +81,23 @@ pub fn xml_eq(a: Node<'_>, b: Node<'_>) -> bool {
         return false;
     }
     match a.kind() {
-        NodeKind::Text => a.text().unwrap_or("").trim() == b.text().unwrap_or("").trim(),
+        NodeKind::Text => {
+            let (x, y) = (a.text().unwrap_or("").trim(), b.text().unwrap_or("").trim());
+            if x == y {
+                return true;
+            }
+            if let (Ok(p), Ok(q)) = (x.parse::<f64>(), y.parse::<f64>()) {
+                return p == q;
+            }
+            if x.contains(':') && y.contains(':') {
+                if let (Some(pa), Some(pb)) = (a.parent_element(), b.parent_element()) {
+                    if let (Some(qa), Some(qb)) = (crate::xp::resolve_qname(pa, x), crate::xp::resolve_qname(pb, y)) {
+                        return qa == qb;
+                    }
+                }
+            }
+            false
+        }
         NodeKind::Element => {
             if a.name() != b.name() {
                 return false;
@@ -225,7 +241,7 @@ impl<'a> Proc<'a> {
                 let y = self.non_dim_nodes(f2, seg);
                 x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| xml_eq(*p, *q))
             }
-            Aspect::Dim(d) => dv_match(self.dim_value(f1, d), self.dim_value(f2, d)),
+            Aspect::Dim(d) => self.dv_eq(self.dim_value(f1, d), self.dim_value(f2, d)),
             Aspect::Dims => true,
             _ => true,
         }
@@ -236,6 +252,25 @@ impl<'a> Proc<'a> {
             return true;
         }
         aspects.iter().all(|a| self.aspect_match(f1, f2, a))
+    }
+}
+
+impl<'a> Proc<'a> {
+    pub fn dv_eq(&self, a: Option<DV>, b: Option<DV>) -> bool {
+        match (&a, &b) {
+            (Some(DV::Typed(x, fa, _)), Some(DV::Typed(y, fb, _))) => {
+                if x == y {
+                    return true;
+                }
+                let na = self.inst.node(*fa).elements().next();
+                let nb = self.inst.node(*fb).elements().next();
+                match (na, nb) {
+                    (Some(p), Some(q)) => xml_eq(p, q),
+                    _ => false,
+                }
+            }
+            _ => dv_match(a, b),
+        }
     }
 }
 

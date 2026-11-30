@@ -115,6 +115,10 @@ pub struct StaticContext {
     pub xpath1_compat: bool,
     /// allow undeclared variables to be auto-declared as globals (used by test drivers)
     pub schema_aware: bool,
+    /// crossfoot: collect undeclared (free) variable references instead of failing.
+    pub free_vars: Option<Rc<std::cell::RefCell<Vec<QName>>>>,
+    /// crossfoot: unknown functions compile to an empty sequence (dependency analysis).
+    pub lenient_fns: bool,
 }
 
 impl Default for StaticContext {
@@ -146,6 +150,8 @@ impl Default for StaticContext {
             default_collation: None,
             xpath1_compat: false,
             schema_aware: false,
+            free_vars: None,
+            lenient_fns: false,
         }
     }
 }
@@ -1553,6 +1559,10 @@ impl<'a> Parser<'a> {
         if let Some(g) = self.sc.globals.get(&name) {
             return Ok(Expr::Global(*g));
         }
+        if let Some(fv) = &self.sc.free_vars {
+            fv.borrow_mut().push(name.clone());
+            return Ok(Expr::Empty);
+        }
         Err(XError::new(
             "XPST0008",
             format!("Variable ${} has not been declared", name.lexical()),
@@ -1941,6 +1951,7 @@ impl<'a> Parser<'a> {
                     )))],
                 ));
             }
+            None if self.sc.lenient_fns => return Ok(Expr::Empty),
             None => {
                 return Err(XError::new(
                     "XPST0017",
