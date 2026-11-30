@@ -35,7 +35,7 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 | orchestrator | contracts, engine, cli, bench, docs | scoreboard | spine done | see SCOREBOARD.md |
 | xbrl21 | `crates/dts`, `crates/instance`, `crates/calc` | `conformance xbrl21` | wave 1 | baseline 60.56% |
 | xsd | `crates/xsd` (implementation) | `conformance xsd` (10,085 XSTS value/facet variations) | wave 1 | baseline 53.90% |
-| dimensions | `crates/dimensions` | `conformance dimensions` | wave 1 | baseline 52.45% |
+| dimensions | `crates/dimensions` | `conformance dimensions` | wave 1 done: full XDT taxonomy + instance validation, DRS cached per primary item; no false xbrldie on CH sample | 100.00% strict (347/347), baseline 52.45% |
 | inline | `crates/inline` | `conformance inline` + corpus compare | wave 1 | baseline 22.67% |
 | formula | `crates/xpath`, `crates/formula`, `bench/runner/src/formula_check.rs` | `conformance formula` | wave 1 | baseline 80.32% (counts not yet checked) |
 | table | `crates/table` | `conformance table` | wave 2 | baseline 72.80% |
