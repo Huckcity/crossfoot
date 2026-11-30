@@ -75,6 +75,9 @@ pub fn default_resolver(cache_dirs: &[PathBuf]) -> StdResolver {
         r = r.with_cache_dir(d.clone());
     }
     r.allow_files = true;
+    // xbrl.org serves the same documents as www.xbrl.org (Arelle applies the same mapping)
+    r.add_remap("http://xbrl.org/", "http://www.xbrl.org/");
+    r.add_remap("https://xbrl.org/", "https://www.xbrl.org/");
     r
 }
 
@@ -95,7 +98,55 @@ impl Engine {
     }
 
     /// Load entry documents (absolute URIs or paths). Several inline documents form one set.
+    /// Report packages and taxonomy packages (`.zip`, `.xbri`, `.xbr`) are mounted and their
+    /// reports loaded.
     pub fn load(&self, entries: &[String]) -> Loaded {
+        let is_pkg = |e: &String| {
+            let l = e.to_ascii_lowercase();
+            l.ends_with(".zip") || l.ends_with(".xbri") || l.ends_with(".xbr")
+        };
+        if entries.iter().any(is_pkg) {
+            return self.load_packages(entries);
+        }
+        self.load_plain(entries)
+    }
+
+    fn load_packages(&self, entries: &[String]) -> Loaded {
+        let mut overlay = crossfoot_core::resolve::Overlay::new(self.resolver.clone());
+        let mut diags = Vec::new();
+        let mut docs: Vec<String> = Vec::new();
+        for e in entries {
+            let l = e.to_ascii_lowercase();
+            if !(l.ends_with(".zip") || l.ends_with(".xbri") || l.ends_with(".xbr")) {
+                docs.push(e.clone());
+                continue;
+            }
+            let bytes = match self.resolver.fetch(e) {
+                Ok(b) => b,
+                Err(err) => {
+                    diags.push(Diagnostic::error("IOerror", format!("cannot load {}: {}", e, err)));
+                    continue;
+                }
+            };
+            let before: std::collections::HashSet<String> = overlay.pkg.mem_uris().into_iter().collect();
+            if let Err(err) = overlay.pkg.add_taxonomy_package(e, &bytes) {
+                diags.push(Diagnostic::error("rpe:invalidArchiveFormat", format!("{} is not a readable zip: {}", e, err)));
+                continue;
+            }
+            let added: Vec<String> = overlay.pkg.mem_uris().into_iter().filter(|u| !before.contains(u)).collect();
+            docs.extend(package_reports(&added));
+            if !added.iter().any(|u| u.contains("/reports/")) {
+                diags.push(Diagnostic::error("rpe:missingReportsDirectory", format!("{} has no reports directory", e)));
+            }
+        }
+        let sub = Engine { resolver: Arc::new(overlay), cache: self.cache.clone() };
+        let mut loaded = sub.load_plain(&docs);
+        diags.append(&mut loaded.diags);
+        loaded.diags = diags;
+        loaded
+    }
+
+    fn load_plain(&self, entries: &[String]) -> Loaded {
         let mut diags = Vec::new();
         let mut docs = Vec::new();
         for e in entries {
@@ -218,6 +269,40 @@ impl Engine {
         errors.sort();
         canonical::CanonDump { facts, errors }
     }
+}
+
+/// The reports inside a report package: files directly under `reports/`, or the documents of
+/// the single report in each `reports/<dir>/`. Inline XBRL (.html/.xhtml/.htm) and XBRL
+/// (.xbrl/.xml) are recognized.
+pub fn package_reports(uris: &[String]) -> Vec<String> {
+    let is_report = |u: &str| {
+        let l = u.to_ascii_lowercase();
+        [".html", ".xhtml", ".htm", ".xbrl", ".xml"].iter().any(|x| l.ends_with(x)) && !l.contains("/meta-inf/")
+    };
+    let mut out: Vec<String> = Vec::new();
+    for u in uris {
+        let Some(i) = u.find("/reports/") else { continue };
+        let rest = &u[i + 9..];
+        if !is_report(u) {
+            continue;
+        }
+        // reports/<file> or reports/<dir>/<file>
+        if rest.matches('/').count() <= 1 {
+            out.push(u.clone());
+        }
+    }
+    // a package with an inline report ignores stray XML files in the same directory
+    if out.iter().any(|u| {
+        let l = u.to_ascii_lowercase();
+        l.ends_with(".html") || l.ends_with(".xhtml") || l.ends_with(".htm")
+    }) {
+        out.retain(|u| {
+            let l = u.to_ascii_lowercase();
+            l.ends_with(".html") || l.ends_with(".xhtml") || l.ends_with(".htm")
+        });
+    }
+    out.sort();
+    out
 }
 
 /// Instances are moved into `Loaded.instances`; the inline set keeps its own copy for

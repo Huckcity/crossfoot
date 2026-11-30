@@ -175,7 +175,7 @@ fn variations(tc: &Path) -> Vec<Variation> {
                 }
                 let p = crossfoot_core::resolve::path_to_uri(&dir.join(&f));
                 let kind = d.local();
-                if !matches!(kind, "instance" | "xsd" | "schema" | "linkbase") {
+                if !matches!(kind, "instance" | "xsd" | "schema" | "linkbase" | "taxonomyPackage") {
                     continue;
                 }
                 if d.att("readMeFirst").map(|x| x.trim() == "true").unwrap_or(false) {

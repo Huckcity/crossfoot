@@ -133,6 +133,13 @@ impl StdResolver {
         Ok(entries)
     }
 
+    /// URIs of every in-memory document (package entries and added documents).
+    pub fn mem_uris(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.mem.read().unwrap().keys().cloned().collect();
+        v.sort();
+        v
+    }
+
     fn cache_paths(&self, uri: &str) -> Vec<PathBuf> {
         let mut out = Vec::new();
         let rest = if let Some(r) = uri.strip_prefix("http://") {
@@ -287,5 +294,38 @@ impl Resolver for MemResolver {
     fn fetch(&self, uri: &str) -> Result<Arc<[u8]>, ResolveError> {
         let key = uri.split('#').next().unwrap_or(uri);
         self.docs.get(key).cloned().ok_or_else(|| ResolveError::NotFound(key.to_string()))
+    }
+}
+
+/// A package overlay on top of another resolver: documents and catalog remaps from mounted
+/// packages win; everything else goes to the base resolver.
+pub struct Overlay {
+    pub pkg: StdResolver,
+    pub base: Arc<dyn Resolver>,
+}
+
+impl Overlay {
+    pub fn new(base: Arc<dyn Resolver>) -> Overlay {
+        let mut pkg = StdResolver::new();
+        pkg.allow_files = false;
+        Overlay { pkg, base }
+    }
+}
+
+impl Resolver for Overlay {
+    fn map_uri(&self, uri: &str) -> String {
+        let m = self.pkg.map_uri(uri);
+        if m != uri {
+            m
+        } else {
+            self.base.map_uri(uri)
+        }
+    }
+    fn fetch(&self, uri: &str) -> Result<Arc<[u8]>, ResolveError> {
+        let m = self.pkg.map_uri(uri);
+        if let Ok(b) = self.pkg.fetch(&m) {
+            return Ok(b);
+        }
+        self.base.fetch(uri)
     }
 }
