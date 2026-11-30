@@ -152,6 +152,11 @@ pub fn matches(r: &Renderer<'_>, filter: ResourceId, f: &FactInfo) -> bool {
         (DF, "explicitDimension") => {
             let dims = qnames(r, n, "dimension", DF);
             let Some(dim) = dims.first() else { return false };
+            let is_explicit = r.dts.concept(dim).map(|c| c.kind == crossfoot_core::ConceptKind::Dimension && c.typed_domain.is_none()).unwrap_or(false);
+            if !is_explicit {
+                r.late.borrow_mut().push(crossfoot_core::Diagnostic::error("xfie:invalidExplicitDimensionQName", format!("{} is not an explicit dimension", dim)));
+                return false;
+            }
             let got = f.value(&crate::aspects::Aspect::Dim(dim.clone()), &r.defaults);
             let AVal::QName(member) = got else { return false };
             let members: Vec<Node<'_>> = n.elements_named(DF, "member").collect();
@@ -204,6 +209,11 @@ pub fn matches(r: &Renderer<'_>, filter: ResourceId, f: &FactInfo) -> bool {
         (DF, "typedDimension") => {
             let dims = qnames(r, n, "dimension", DF);
             let Some(dim) = dims.first() else { return false };
+            let is_typed = r.dts.concept(dim).map(|c| c.kind == crossfoot_core::ConceptKind::Dimension && c.typed_domain.is_some()).unwrap_or(false);
+            if !is_typed {
+                r.late.borrow_mut().push(crossfoot_core::Diagnostic::error("xfie:invalidTypedDimensionQName", format!("{} is not a typed dimension", dim)));
+                return false;
+            }
             if !f.dims.contains_key(dim) {
                 return false;
             }

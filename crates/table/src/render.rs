@@ -73,6 +73,8 @@ pub struct Renderer<'a> {
     pub all_facts: Vec<FactInfo>,
     pub defaults: BTreeMap<QName, QName>,
     pub diags: Vec<Diagnostic>,
+    /// Diagnostics raised where only `&self` is available (filters, cells).
+    pub late: std::cell::RefCell<Vec<Diagnostic>>,
 }
 
 fn qn_child(n: Node<'_>, ns: &str, local: &str) -> Option<QName> {
@@ -102,11 +104,12 @@ impl<'a> Renderer<'a> {
         Renderer {
             dts,
             model,
-            env: Env::new(inst),
+            env: Env::new(dts, inst),
             inst,
             all_facts: inst.map(|i| index_facts(dts, i)).unwrap_or_default(),
             defaults: dimension_defaults(dts),
             diags: Vec::new(),
+            late: std::cell::RefCell::new(Vec::new()),
         }
     }
 
@@ -148,47 +151,34 @@ impl<'a> Renderer<'a> {
             label,
             tables: Vec::new(),
         };
-        // parameter values: each parameter may be a sequence → one table per combination
+        // global formula parameters, then table parameters (one table per combination of values)
+        let globals = self.global_params()?;
         let mut params: Vec<(QName, Vec<Item>)> = Vec::new();
         for (name, pres) in &t.params {
-            let pn = self.dts.resource_node(*pres);
-            let mut seq: Vec<Item> = Vec::new();
-            if let Some(sel) = pn.att("select") {
-                match self.eval(pn, sel) {
-                    Ok(s) => seq = s,
-                    Err(e) => {
-                        let c = xp::err_code(&e);
-                        self.error(&c, format!("table parameter {}: {}", name, e.msg));
-                        return None;
-                    }
-                }
-            }
+            let pname = self.param_name(*pres);
+            let seq = match pname.and_then(|q| globals.get(&q.clark()).cloned()) {
+                Some(v) => (*v).clone(),
+                None => Vec::new(),
+            };
             params.push((name.clone(), seq));
         }
         // lexicographic order of names, last name iterates first
         params.sort_by(|a, b| b.0.clark().cmp(&a.0.clark()));
-        let counts: Vec<usize> = params.iter().map(|(_, s)| s.len().max(1)).collect();
+        let counts: Vec<usize> = params.iter().map(|(_, s)| s.len()).collect();
         let total: usize = counts.iter().product();
         let mut idx = vec![0usize; params.len()];
-        let mut seen: Vec<Vec<String>> = Vec::new();
         for _ in 0..total {
-            self.env.params.clear();
+            self.env.params = globals.clone();
             let mut shown = Vec::new();
-            let mut key = Vec::new();
             for (i, (name, seq)) in params.iter().enumerate() {
-                let v: Seq = if seq.is_empty() { Vec::new() } else { vec![seq[idx[i]].clone()] };
-                let s = v.iter().map(item_string).collect::<Vec<_>>().join(" ");
-                shown.push((name.lexical(), s.clone()));
-                key.push(format!("{}={}", name.clark(), s));
+                let v: Seq = vec![seq[idx[i]].clone()];
+                shown.push((name.lexical(), v.iter().map(item_string).collect::<Vec<_>>().join(" ")));
                 self.env.params.insert(name.clark(), Rc::new(v));
             }
             shown.reverse();
-            if !seen.contains(&key) {
-                seen.push(key);
-                let mut lt = self.render_one(t)?;
-                lt.parameters = shown;
-                layout.tables.push(lt);
-            }
+            let mut lt = self.render_one(t)?;
+            lt.parameters = shown;
+            layout.tables.push(lt);
             for i in 0..params.len() {
                 idx[i] += 1;
                 if idx[i] < counts[i] {
@@ -198,6 +188,64 @@ impl<'a> Renderer<'a> {
             }
         }
         Some(layout)
+    }
+
+    fn param_name(&self, r: ResourceId) -> Option<QName> {
+        let n = self.dts.resource_node(r);
+        n.att("name").and_then(|nm| crate::xp_qname(n, nm))
+    }
+
+    /// Evaluate every `variable:parameter` of the DTS (parameters may refer to each other;
+    /// the context item is the instance document).
+    fn global_params(&mut self) -> Option<HashMap<String, Rc<Seq>>> {
+        let mut pending: Vec<(QName, ResourceId)> = Vec::new();
+        for (i, r) in self.dts.resources.iter().enumerate() {
+            if &*r.element.ns == defn::VARIABLE_NS && &*r.element.local == "parameter" {
+                let rid = ResourceId(i as u32);
+                if let Some(q) = self.param_name(rid) {
+                    pending.push((q, rid));
+                }
+            }
+        }
+        let mut done: HashMap<String, Rc<Seq>> = HashMap::new();
+        let ctx = self.env.inst.as_ref().map(|t| t.root_item());
+        for _round in 0..=pending.len() {
+            let mut progress = false;
+            let mut last_err: Option<(String, String)> = None;
+            for (q, rid) in &pending {
+                if done.contains_key(&q.clark()) {
+                    continue;
+                }
+                let n = self.dts.resource_node(*rid);
+                let Some(sel) = n.att("select") else {
+                    done.insert(q.clark(), Rc::new(Vec::new()));
+                    progress = true;
+                    continue;
+                };
+                self.env.params = done.clone();
+                match self.env.eval(n, sel, &[], ctx.clone()) {
+                    Ok(v) => {
+                        done.insert(q.clark(), Rc::new(v));
+                        progress = true;
+                    }
+                    Err(e) => {
+                        let c = xp::err_code(&e);
+                        last_err = Some((c, format!("parameter {}: {}", q, e.msg)));
+                    }
+                }
+            }
+            if done.len() == pending.len() {
+                break;
+            }
+            if !progress {
+                if let Some((c, m)) = last_err {
+                    self.error(&c, m);
+                }
+                return None;
+            }
+        }
+        self.env.params = done.clone();
+        Some(done)
     }
 
     fn table_facts(&mut self, t: &Table) -> Vec<FactInfo> {
@@ -227,6 +275,13 @@ impl<'a> Renderer<'a> {
         let mut axes: BTreeMap<Axis, Vec<(ResourceId, Vec<SNode>)>> = BTreeMap::new();
         for (axis, b) in &t.breakdowns {
             let tree = self.resolve_breakdown(t, *b, &facts)?;
+            let covered = crate::statics::breakdown_aspects(self.dts, &self.model, *b);
+            let mut missing = false;
+            check_missing(&tree, &mut Vec::new(), &covered, &self.defaults, &mut missing);
+            if missing {
+                self.error("xbrlte:missingAspectValue", "a breakdown leaf has no value for a covered aspect");
+                return None;
+            }
             axes.entry(*axis).or_default().push((*b, tree));
         }
         let mut lt = LayoutTable::default();
@@ -304,6 +359,20 @@ impl<'a> Renderer<'a> {
             tags.iter().filter(|t| *t == "table.periodStart" || *t == "table.periodEnd").cloned().collect();
         if !period_tags.is_empty() {
             tags = period_tags;
+        }
+        for n in z.iter().chain(y).chain(x) {
+            let tagged: Vec<&String> = n.sets.iter().filter_map(|(t, _)| t.as_ref()).collect();
+            if tagged.is_empty() {
+                continue;
+            }
+            let hits = tagged.iter().filter(|t| tags.contains(**t)).count();
+            if hits > 1 {
+                self.late.borrow_mut().push(Diagnostic::error("xbrlte:tagSelectorClash", "cell matches several rule sets of a node"));
+            }
+            let has_untagged = n.untagged().map(|v| !v.is_empty()).unwrap_or(false);
+            if !has_untagged && tags.iter().any(|t| !tagged.contains(&t)) {
+                self.late.borrow_mut().push(Diagnostic::error("xbrlte:noMatchingConstraintSet", "no rule set matches a cell tag selector"));
+            }
         }
         let mut vals: BTreeMap<Aspect, AVal> = BTreeMap::new();
         for path in [z, y, x] {
@@ -849,6 +918,12 @@ impl<'a> Renderer<'a> {
             })
             .flat_map(|(_, v)| v.iter().copied())
             .collect();
+        for &id in &rels {
+            let an = self.dts.arc_node(id);
+            if an.att("preferredLabel").is_some() && an.attr("http://xbrl.org/2013/preferred-label", "preferredLabel").is_some() {
+                self.error("xbrlte:ambiguousPreferredLabel", "arc has both preferredLabel and gpl:preferredLabel");
+            }
+        }
         let net = Network::new(self.dts, &rels);
         if net.networks > 1 {
             self.error("xbrlte:ambiguousConceptNetwork", "concept relationship node spans several networks");
@@ -954,6 +1029,10 @@ impl<'a> Renderer<'a> {
         }
         // trim childless abstract nodes, add roll-ups
         trim_abstract(&mut out);
+        if out.is_empty() {
+            self.error("xbrlte:closedDefinitionNodeZeroCardinality", "concept relationship node contributes no nodes");
+            return None;
+        }
         for nd in out.iter_mut() {
             add_rollups(nd, pco);
         }
@@ -1221,6 +1300,35 @@ pub fn item_string(i: &Item) -> String {
         Item::Atomic(a) => a.to_string_owned(),
         Item::Node(n) => n.string_value(),
         _ => String::new(),
+    }
+}
+
+fn check_missing(
+    nodes: &[SNode],
+    path: &mut Vec<BTreeSet<Aspect>>,
+    covered: &BTreeSet<Aspect>,
+    defaults: &BTreeMap<QName, QName>,
+    missing: &mut bool,
+) {
+    for n in nodes {
+        path.push(n.covers());
+        if n.children.is_empty() {
+            if !n.is_abstract {
+                let have: BTreeSet<&Aspect> = path.iter().flatten().collect();
+                for a in covered {
+                    if have.contains(a) {
+                        continue;
+                    }
+                    let ok = matches!(a, Aspect::Dim(d) if defaults.contains_key(d));
+                    if !ok {
+                        *missing = true;
+                    }
+                }
+            }
+        } else {
+            check_missing(&n.children, path, covered, defaults, missing);
+        }
+        path.pop();
     }
 }
 

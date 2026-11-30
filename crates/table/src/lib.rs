@@ -28,5 +28,16 @@ pub fn validate_linkbases(dts: &Dts) -> Vec<Diagnostic> {
 pub fn render(dts: &Dts, inst: Option<&Instance>, table: Option<&str>) -> (Vec<TableLayout>, Vec<Diagnostic>) {
     let mut r = render::Renderer::new(dts, inst);
     let out = r.render_all(table);
-    (out, r.diags)
+    let mut d = r.diags;
+    d.extend(r.late.into_inner());
+    (out, d)
+}
+
+/// Resolve a lexical QName attribute value (unprefixed names are in no namespace).
+pub(crate) fn xp_qname(n: crossfoot_core::Node<'_>, lexical: &str) -> Option<crossfoot_core::QName> {
+    let s = lexical.trim();
+    match s.split_once(':') {
+        Some((p, l)) => Some(crossfoot_core::QName::with_prefix(n.lookup_namespace(p)?, l, p)),
+        None => Some(crossfoot_core::QName::new("", s)),
+    }
 }

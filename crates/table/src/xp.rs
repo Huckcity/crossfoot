@@ -105,13 +105,16 @@ impl InstTree {
     }
 }
 
-struct Xfi;
+struct Xfi {
+    link_roles: Rc<HashMap<String, Vec<String>>>,
+}
 
 const F_PERIOD_START: usize = 0;
 const F_PERIOD_END: usize = 1;
 const F_IDENTIFIER_VALUE: usize = 2;
 const F_IDENTIFIER_SCHEME: usize = 3;
 const F_PERIOD_INSTANT: usize = 4;
+const F_LINK_ROLES: usize = 5;
 
 fn node_children(n: &xt::NodeRef) -> Vec<xt::NodeRef> {
     n.children().filter(|c| c.kind() == xt::NodeKind::Element).collect()
@@ -139,6 +142,11 @@ fn date_item(text: &str, end: bool) -> XResult<Seq> {
 
 impl Extension for Xfi {
     fn call(&self, _ctx: &mut Ctx, idx: usize, args: Vec<Seq>) -> XResult<Seq> {
+        if idx == F_LINK_ROLES {
+            let ar = args.first().and_then(|a| single_atomic(a)).map(|a| a.to_string_owned()).unwrap_or_default();
+            let v = self.link_roles.get(&ar).cloned().unwrap_or_default();
+            return Ok(v.into_iter().map(|r| Item::Atomic(Atomic::AnyURI(Rc::from(r.as_str())))).collect());
+        }
         let n = match args.first().and_then(|a| a.first()) {
             Some(Item::Node(n)) => n.clone(),
             _ => return Err(XError::new("XPTY0004", "xfi function needs a node")),
@@ -185,15 +193,26 @@ pub struct Env {
     pub inst: Option<InstTree>,
     /// Parameter values by Clark name.
     pub params: HashMap<String, Rc<Seq>>,
+    /// arcrole → link roles with relationships of that arcrole (`xfi:linkbase-link-roles`).
+    pub link_roles: Rc<HashMap<String, Vec<String>>>,
 }
 
 impl Env {
-    pub fn new(inst: Option<&Instance>) -> Env {
-        Env { dyn_env: Rc::new(DynEnv::new()), inst: inst.and_then(InstTree::new), params: HashMap::new() }
+    pub fn new(dts: &crossfoot_core::Dts, inst: Option<&Instance>) -> Env {
+        let mut lr: HashMap<String, Vec<String>> = HashMap::new();
+        for k in dts.networks.keys() {
+            let v = lr.entry(k.arcrole.to_string()).or_default();
+            if !v.contains(&k.link_role.to_string()) {
+                v.push(k.link_role.to_string());
+            }
+        }
+        for v in lr.values_mut() {
+            v.sort();
+        }
+        Env { dyn_env: Rc::new(DynEnv::new()), inst: inst.and_then(InstTree::new), params: HashMap::new(), link_roles: Rc::new(lr) }
     }
 
-    /// Evaluate `expr` with namespaces from `node`, extra variables and a context item
-    /// (default: the instance document node).
+    /// Evaluate `expr` with namespaces from `node`, extra variables and a context item.
     pub fn eval(&self, node: cx::Node<'_>, expr: &str, vars: &[(QName, Rc<Seq>)], context: Option<Item>) -> XResult<Seq> {
         let mut sc = StaticContext::default();
         for (p, u) in node.in_scope_namespaces() {
@@ -229,13 +248,13 @@ impl Env {
         fns.insert((f("period-instant"), 1), F_PERIOD_INSTANT);
         fns.insert((f("identifier-value"), 1), F_IDENTIFIER_VALUE);
         fns.insert((f("identifier-scheme"), 1), F_IDENTIFIER_SCHEME);
+        fns.insert((f("linkbase-link-roles"), 1), F_LINK_ROLES);
         sc.user_fns = Rc::new(fns);
         let xp = XPath::compile(expr.trim(), &sc)?;
         let mut ctx = Ctx::new(self.dyn_env.clone());
-        ctx.ext = Some(Rc::new(Xfi));
+        ctx.ext = Some(Rc::new(Xfi { link_roles: self.link_roles.clone() }));
         ctx.globals = slots;
-        let item = context.or_else(|| self.inst.as_ref().map(|t| t.root_item()));
-        xp.evaluate(&mut ctx, item)
+        xp.evaluate(&mut ctx, context)
     }
 }
 
