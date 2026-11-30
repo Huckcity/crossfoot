@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crossfoot_core::xml::{is_ncname, resolve_uri, Node};
+use crossfoot_core::xml::{is_ncname, Node};
 use crossfoot_core::xsd::XS;
 use crossfoot_core::{
     arcrole, ns, Balance, BaseSetKey, Concept, ConceptKind, Diagnostic, Discovery, DocKind, Dts,
@@ -876,11 +876,6 @@ fn bal(b: Balance) -> &'static str {
         Balance::Debit => "debit",
         Balance::Credit => "credit",
     }
-}
-
-#[allow(dead_code)]
-fn base_uri_of(n: Node<'_>, h: &str) -> String {
-    resolve_uri(&n.base_uri(), h)
 }
 
 #[cfg(test)]

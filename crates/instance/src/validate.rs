@@ -3,7 +3,6 @@
 use std::collections::{HashMap, HashSet};
 
 use crossfoot_core::xml::Node;
-use crossfoot_core::xsd::XS;
 use crossfoot_core::{
     arcrole, ns, ConceptKind, Diagnostic, Dts, Endpoint, FactId, FactKind, Instance,
     InstanceSource, Period, QName,
@@ -805,11 +804,6 @@ fn check_requires_element(dts: &Dts, inst: &Instance, out: &mut Vec<Diagnostic>)
             ));
         }
     }
-}
-
-#[allow(dead_code)]
-fn is_xsd(n: Node<'_>) -> bool {
-    n.ns() == XS
 }
 
 #[cfg(test)]
