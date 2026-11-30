@@ -33,7 +33,7 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 | Stream | Owns | Judge | Status | Last judged |
 |---|---|---|---|---|
 | orchestrator | contracts, engine, cli, bench, docs | scoreboard | spine done | see SCOREBOARD.md |
-| xbrl21 | `crates/dts`, `crates/instance`, `crates/calc` | `conformance xbrl21` | wave 1 | baseline 60.56% |
+| xbrl21 | `crates/dts`, `crates/instance`, `crates/calc` | `conformance xbrl21` | wave 1: DTS/instance/calc rules, Calc 1.1 | 98.35% (baseline 60.56%) |
 | xsd | `crates/xsd` (implementation) | `conformance xsd` (10,085 XSTS value/facet variations) | wave 1 | baseline 53.90% |
 | dimensions | `crates/dimensions` | `conformance dimensions` | wave 1 | baseline 52.45% |
 | inline | `crates/inline` | `conformance inline` + corpus compare | wave 1 | baseline 22.67% |

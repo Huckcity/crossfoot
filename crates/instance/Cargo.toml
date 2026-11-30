@@ -9,3 +9,4 @@ repository.workspace = true
 [dependencies]
 crossfoot-core.workspace = true
 indexmap.workspace = true
+crossfoot-dts.workspace = true

@@ -4,6 +4,8 @@
 //! Contract (frozen): `discover`, `DtsOptions`, `resolve_href`, `validate_dts`.
 
 mod linkbase;
+pub mod links;
+pub mod schema_util;
 pub mod validate;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -12,7 +14,10 @@ use std::sync::Arc;
 use crossfoot_core::resolve::{DocCache, LoadError};
 use crossfoot_core::xml::{resolve_uri, Node};
 use crossfoot_core::xsd::XS;
-use crossfoot_core::{ns, Atom, Concept, ConceptKind, Diagnostic, Discovery, DocId, DocKind, Document, Dts, DtsDocument, PeriodType, Balance, QName, Resolver};
+use crossfoot_core::{
+    ns, Atom, Balance, Concept, ConceptKind, Diagnostic, Discovery, DocId, DocKind, Document, Dts,
+    DtsDocument, PeriodType, QName, Resolver,
+};
 use rayon::prelude::*;
 
 pub use linkbase::resolve_href;
@@ -26,7 +31,10 @@ pub struct DtsOptions {
 
 pub(crate) fn classify(doc: &Document) -> (DocKind, Option<Atom>) {
     match doc.document_element() {
-        Some(r) if r.is(XS, "schema") => (DocKind::Schema, Some(Atom::from(r.att("targetNamespace").unwrap_or("")))),
+        Some(r) if r.is(XS, "schema") => (
+            DocKind::Schema,
+            Some(Atom::from(r.att("targetNamespace").unwrap_or(""))),
+        ),
         Some(r) if r.is(ns::LINK, "linkbase") => (DocKind::Linkbase, None),
         Some(r) if r.is(ns::XBRLI, "xbrl") => (DocKind::Instance, None),
         Some(r) if r.local() == "html" => (DocKind::Inline, None),
@@ -41,8 +49,13 @@ fn strip_frag(u: &str) -> &str {
 /// References a document makes to other documents.
 fn references(doc: &Document, kind: DocKind) -> Vec<(String, Discovery)> {
     let mut out = Vec::new();
-    let Some(root) = doc.document_element() else { return out };
-    let href = |n: Node<'_>| n.attr(ns::XLINK, "href").map(|h| resolve_uri(&n.base_uri(), h));
+    let Some(root) = doc.document_element() else {
+        return out;
+    };
+    let href = |n: Node<'_>| {
+        n.attr(ns::XLINK, "href")
+            .map(|h| resolve_uri(&n.base_uri(), h))
+    };
     match kind {
         DocKind::Instance | DocKind::Inline => {
             for n in root.descendant_elements() {
@@ -93,10 +106,6 @@ fn references(doc: &Document, kind: DocKind) -> Vec<(String, Discovery)> {
                         }
                         _ => {}
                     }
-                } else if n.attr(ns::XLINK, "type") == Some("locator") {
-                    if let Some(h) = href(n) {
-                        out.push((h, Discovery::Locator));
-                    }
                 }
             }
         }
@@ -107,7 +116,7 @@ fn references(doc: &Document, kind: DocKind) -> Vec<(String, Discovery)> {
                     Discovery::RoleRef
                 } else if n.is(ns::LINK, "arcroleRef") {
                     Discovery::ArcroleRef
-                } else if t == Some("locator") {
+                } else if t == Some("locator") && n.is(ns::LINK, "loc") {
                     Discovery::Locator
                 } else if t == Some("simple") && n.is(ns::LINK, "linkbaseRef") {
                     Discovery::LinkbaseRef
@@ -126,7 +135,12 @@ fn references(doc: &Document, kind: DocKind) -> Vec<(String, Discovery)> {
 
 /// Discover the DTS from entry documents (schemas, linkbases, instances or inline documents
 /// already resolved to absolute URIs). Documents that fail to load produce diagnostics.
-pub fn discover(entries: &[String], resolver: &dyn Resolver, cache: &DocCache, opts: &DtsOptions) -> (Dts, Vec<Diagnostic>) {
+pub fn discover(
+    entries: &[String],
+    resolver: &dyn Resolver,
+    cache: &DocCache,
+    opts: &DtsOptions,
+) -> (Dts, Vec<Diagnostic>) {
     let mut diags = Vec::new();
     let mut dts = Dts::empty();
     let mut seen: HashSet<String> = HashSet::new();
@@ -140,12 +154,19 @@ pub fn discover(entries: &[String], resolver: &dyn Resolver, cache: &DocCache, o
         let mut fresh: Vec<String> = Vec::new();
         for (u, _, _) in &level {
             let key = strip_frag(u).to_string();
-            if !seen.contains(&key) && !fresh.contains(&key) && !dts.uri_index.contains_key(key.as_str()) {
+            if !seen.contains(&key)
+                && !fresh.contains(&key)
+                && !dts.uri_index.contains_key(key.as_str())
+            {
                 fresh.push(key);
             }
         }
-        let loaded: Vec<(String, Result<Arc<Document>, LoadError>)> = fresh.par_iter().map(|u| (u.clone(), cache.get_or_parse(u, resolver))).collect();
-        let mut by_uri: HashMap<String, Result<Arc<Document>, LoadError>> = loaded.into_iter().collect();
+        let loaded: Vec<(String, Result<Arc<Document>, LoadError>)> = fresh
+            .par_iter()
+            .map(|u| (u.clone(), cache.get_or_parse(u, resolver)))
+            .collect();
+        let mut by_uri: HashMap<String, Result<Arc<Document>, LoadError>> =
+            loaded.into_iter().collect();
         for (u, from, how) in level {
             let key = strip_frag(&u).to_string();
             if let Some(&id) = dts.uri_index.get(key.as_str()) {
@@ -156,7 +177,9 @@ pub fn discover(entries: &[String], resolver: &dyn Resolver, cache: &DocCache, o
                 continue;
             }
             seen.insert(key.clone());
-            let Some(res) = by_uri.remove(&key) else { continue };
+            let Some(res) = by_uri.remove(&key) else {
+                continue;
+            };
             match res {
                 Ok(doc) => {
                     let (kind, tns) = classify(&doc);
@@ -166,7 +189,13 @@ pub fn discover(entries: &[String], resolver: &dyn Resolver, cache: &DocCache, o
                     let id = DocId(dts.documents.len() as u32);
                     dts.uri_index.insert(Atom::from(key.as_str()), id);
                     let refs = references(&doc, kind);
-                    dts.documents.push(DtsDocument { uri: Atom::from(key.as_str()), doc, kind, target_namespace: tns, referenced_by: vec![(from, how)] });
+                    dts.documents.push(DtsDocument {
+                        uri: Atom::from(key.as_str()),
+                        doc,
+                        kind,
+                        target_namespace: tns,
+                        referenced_by: vec![(from, how)],
+                    });
                     for (r, h) in refs {
                         let rk = strip_frag(&r).to_string();
                         if rk.is_empty() || rk == key {
@@ -177,7 +206,11 @@ pub fn discover(entries: &[String], resolver: &dyn Resolver, cache: &DocCache, o
                 }
                 Err(LoadError::Xml(e)) => {
                     diags.push(
-                        Diagnostic::error("xmlSyntax", format!("{} is not well-formed XML: {}", key, e.message)).at_loc(Some(crossfoot_core::Location {
+                        Diagnostic::error(
+                            "xmlSyntax",
+                            format!("{} is not well-formed XML: {}", key, e.message),
+                        )
+                        .at_loc(Some(crossfoot_core::Location {
                             uri: Atom::from(key.as_str()),
                             line: e.line,
                             col: e.col,
@@ -187,7 +220,11 @@ pub fn discover(entries: &[String], resolver: &dyn Resolver, cache: &DocCache, o
                 Err(LoadError::Resolve(e)) => {
                     let mut d = Diagnostic::error("IOerror", format!("cannot load {}: {}", key, e));
                     if let Some(f) = from {
-                        d = d.at_loc(Some(crossfoot_core::Location { uri: dts.documents[f.0 as usize].uri.clone(), line: 0, col: 0 }));
+                        d = d.at_loc(Some(crossfoot_core::Location {
+                            uri: dts.documents[f.0 as usize].uri.clone(),
+                            line: 0,
+                            col: 0,
+                        }));
                     }
                     diags.push(d);
                 }
@@ -216,7 +253,11 @@ fn build(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
 }
 
 pub(crate) fn xsd_diag(e: crossfoot_core::xsd::XsdError) -> Diagnostic {
-    Diagnostic::error(&e.code, e.message).at_loc(e.uri.map(|u| crossfoot_core::Location { uri: u, line: e.line, col: e.col }))
+    Diagnostic::error(&e.code, e.message).at_loc(e.uri.map(|u| crossfoot_core::Location {
+        uri: u,
+        line: e.line,
+        col: e.col,
+    }))
 }
 
 fn qn(ns_: &str, l: &str) -> QName {
@@ -249,8 +290,15 @@ fn build_concepts(dts: &mut Dts) {
             ConceptKind::Other
         };
         let doc_uri = &set.docs[decl.doc].uri;
-        let Some(&doc_id) = dts.uri_index.get(doc_uri) else { continue };
-        let attr = |ns_: &str, l: &str| decl.attrs.iter().find(|(q, _)| q.is(ns_, l)).map(|(_, v)| v.trim().to_string());
+        let Some(&doc_id) = dts.uri_index.get(doc_uri) else {
+            continue;
+        };
+        let attr = |ns_: &str, l: &str| {
+            decl.attrs
+                .iter()
+                .find(|(q, _)| q.is(ns_, l))
+                .map(|(_, v)| v.trim().to_string())
+        };
         let period_type = match attr(ns::XBRLI, "periodType").as_deref() {
             Some("instant") => Some(PeriodType::Instant),
             Some("duration") => Some(PeriodType::Duration),
@@ -264,28 +312,38 @@ fn build_concepts(dts: &mut Dts) {
         let ty = decl.type_name.clone();
         let derives = |b: &QName| ty.as_ref().map(|t| set.derives_from(t, b)).unwrap_or(false);
         let is_fraction = derives(&fraction);
-        let is_numeric = !is_fraction && ty.as_ref().map(|t| numeric_bases.iter().any(|b| set.derives_from(t, b))).unwrap_or(false) || is_fraction;
-        let is_text_block = ty.as_ref().map(|t| &*t.local == "textBlockItemType" || {
-            let mut cur = Some(t.clone());
-            let mut found = false;
-            let mut g = 0;
-            while let Some(c) = cur {
-                if &*c.local == "textBlockItemType" {
-                    found = true;
-                    break;
+        let is_numeric = !is_fraction
+            && ty
+                .as_ref()
+                .map(|t| numeric_bases.iter().any(|b| set.derives_from(t, b)))
+                .unwrap_or(false)
+            || is_fraction;
+        let is_text_block = ty
+            .as_ref()
+            .map(|t| {
+                &*t.local == "textBlockItemType" || {
+                    let mut cur = Some(t.clone());
+                    let mut found = false;
+                    let mut g = 0;
+                    while let Some(c) = cur {
+                        if &*c.local == "textBlockItemType" {
+                            found = true;
+                            break;
+                        }
+                        g += 1;
+                        if g > 32 {
+                            break;
+                        }
+                        cur = set.base_of(&c);
+                    }
+                    found
                 }
-                g += 1;
-                if g > 32 {
-                    break;
-                }
-                cur = set.base_of(&c);
-            }
-            found
-        }).unwrap_or(false);
+            })
+            .unwrap_or(false);
         let node = set.docs[decl.doc].node(decl.node);
-        let typed_domain = attr(ns::XBRLDT, "typedDomainRef").and_then(|h| {
+        let typed_domain = attr(ns::XBRLDT, "typedDomainRef").map(|h| {
             let href = resolve_uri(&node.base_uri(), &h);
-            Some(QName::new("", &href)) // resolved to the element QName in linkbase::resolve_typed_domains
+            QName::new("", &href) // resolved to the element QName in linkbase::resolve_typed_domains
         });
         concepts.push(Concept {
             qname: name.clone(),
@@ -314,7 +372,8 @@ fn build_concepts(dts: &mut Dts) {
     for c in concepts {
         if let Some(id) = &c.id {
             let uri = &dts.documents[c.doc.0 as usize].uri;
-            dts.concept_by_href.insert(format!("{}#{}", uri, id), c.qname.clone());
+            dts.concept_by_href
+                .insert(format!("{}#{}", uri, id), c.qname.clone());
         }
         dts.concepts.insert(c.qname.clone(), c);
     }
@@ -326,7 +385,10 @@ fn build_concepts(dts: &mut Dts) {
             let target = linkbase::resolve_href(dts, href).and_then(|(d, n)| {
                 let node = dts.node(d, n);
                 if node.is(XS, "element") {
-                    let tns = dts.documents[d.0 as usize].target_namespace.clone().unwrap_or_default();
+                    let tns = dts.documents[d.0 as usize]
+                        .target_namespace
+                        .clone()
+                        .unwrap_or_default();
                     node.att("name").map(|nm| QName::new(&tns, nm.trim()))
                 } else {
                     None
