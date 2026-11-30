@@ -20,6 +20,8 @@ pub struct ValidateOptions {
     pub calc: Option<CalcMode>,
     pub inline: bool,
     pub formula: bool,
+    /// Table Linkbase: static checks, then table resolution against the instance.
+    pub table: bool,
     /// Filing rule packs by name (`esef`, `uk`, `efm`).
     pub rules: Vec<String>,
 }
@@ -32,6 +34,7 @@ impl Default for ValidateOptions {
             calc: Some(CalcMode::Xbrl21),
             inline: true,
             formula: false,
+            table: false,
             rules: vec![],
         }
     }
@@ -451,6 +454,14 @@ impl Engine {
             }
             if opts.formula {
                 out.extend(crossfoot_formula::run(dts, inst, &Default::default()).diags);
+            }
+        }
+        if opts.table {
+            let statics = crossfoot_table::validate_linkbases(dts);
+            let clean = !statics.iter().any(|d| d.is_error());
+            out.extend(statics);
+            if clean {
+                out.extend(crossfoot_table::render(dts, loaded.instances.first(), None).1);
             }
         }
         if !opts.rules.is_empty() {

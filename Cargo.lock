@@ -255,6 +255,7 @@ dependencies = [
  "crossfoot-core",
  "crossfoot-formula",
  "crossfoot-instance",
+ "crossfoot-table",
  "rayon",
  "serde",
  "serde_json",
@@ -277,6 +278,7 @@ dependencies = [
  "crossfoot",
  "crossfoot-core",
  "crossfoot-licence",
+ "crossfoot-table",
  "rayon",
  "serde_json",
  "ureq",
@@ -374,9 +376,9 @@ name = "crossfoot-table"
 version = "0.1.0"
 dependencies = [
  "crossfoot-core",
- "crossfoot-formula",
  "crossfoot-xpath",
  "indexmap",
+ "serde",
 ]
 
 [[package]]

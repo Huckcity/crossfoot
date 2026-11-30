@@ -49,6 +49,16 @@ enum Cmd {
     Dump { files: Vec<String> },
     /// List facts as a table.
     Facts { files: Vec<String> },
+    /// Lay out Table Linkbase tables (layout model XML) for a taxonomy or an instance (Pro).
+    Table {
+        files: Vec<String>,
+        /// Only the table whose id or link role ends with this.
+        #[arg(long)]
+        table: Option<String>,
+        /// Write the layout model XML here instead of standard output.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Manage the Crossfoot Pro licence key.
     Licence {
         #[command(subcommand)]
@@ -295,6 +305,22 @@ pub fn main_with(
             let diags = engine.validate(&loaded, &ValidateOptions::default());
             let dump = engine.dump(&loaded, &diags);
             println!("{}", serde_json::to_string(&dump)?);
+        }
+        Cmd::Table { files, table, out } => {
+            refresh_revocations();
+            require(&entitlements()?, crossfoot_licence::Feature::Tables)?;
+            let entries: Vec<String> = files.iter().map(|f| path_or_uri(f)).collect();
+            let loaded = engine.load(&entries);
+            let (layouts, diags) = crossfoot_table::render(&loaded.dts, loaded.instances.first(), table.as_deref());
+            for d in loaded.diags.iter().chain(diags.iter()) {
+                eprintln!("{}", d);
+            }
+            let xml = crossfoot_table::to_layout_xml(&layouts);
+            match out {
+                Some(p) => std::fs::write(&p, xml)?,
+                None => println!("{}", xml),
+            }
+            eprintln!("{} table(s)", layouts.len());
         }
         Cmd::Facts { files } => {
             let entries: Vec<String> = files.iter().map(|f| path_or_uri(f)).collect();
