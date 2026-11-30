@@ -239,7 +239,6 @@ dependencies = [
  "crossfoot-instance",
  "crossfoot-oim",
  "crossfoot-render",
- "crossfoot-rules",
  "crossfoot-table",
  "rayon",
  "serde",
@@ -371,15 +370,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "crossfoot-rules"
-version = "0.1.0"
-dependencies = [
- "crossfoot-core",
- "indexmap",
- "regex",
-]
-
-[[package]]
 name = "crossfoot-table"
 version = "0.1.0"
 dependencies = [
@@ -387,16 +377,6 @@ dependencies = [
  "crossfoot-formula",
  "crossfoot-xpath",
  "indexmap",
-]
-
-[[package]]
-name = "crossfoot-tagger"
-version = "0.1.0"
-dependencies = [
- "crossfoot-core",
- "regex",
- "serde",
- "serde_json",
 ]
 
 [[package]]

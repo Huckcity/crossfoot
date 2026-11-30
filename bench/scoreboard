@@ -24,7 +24,9 @@ SUITES = ["xbrl21", "xsd", "dimensions", "inline", "formula", "table", "utr", "e
 rows = {}
 for s in SUITES:
     t = time.time()
-    out = subprocess.run(["nice", "-n", "10", "./target/release/conformance", s, "--fails", "0", "--threads", "6",
+    pro = os.path.join(os.path.dirname(ROOT), "crossfoot-pro", "target", "release", "conformance-pro")
+    runner = pro if s in ("esef", "utr") and os.path.exists(pro) else "./target/release/conformance"
+    out = subprocess.run(["nice", "-n", "10", runner, s, "--root", "bench/conformance/x", "--fails", "0", "--threads", "6",
                           "--json", f"bench/out/conf-{s}.json", "--cache", ARELLE_CACHE], capture_output=True, text=True)
     last = [l for l in out.stdout.splitlines() if l.startswith("{")]
     r = json.loads(last[-1]) if last else {"total": 0, "strict": 0, "verdict": 0, "strict_pct": 0, "verdict_pct": 0}

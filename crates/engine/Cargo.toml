@@ -15,7 +15,6 @@ crossfoot-inline.workspace = true
 crossfoot-calc.workspace = true
 crossfoot-formula.workspace = true
 crossfoot-table.workspace = true
-crossfoot-rules.workspace = true
 crossfoot-oim.workspace = true
 crossfoot-render.workspace = true
 serde.workspace = true

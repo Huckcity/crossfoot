@@ -16,10 +16,4 @@ rayon.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 
-[[bin]]
-name = "conformance"
-path = "src/conformance.rs"
 
-[[bin]]
-name = "corpus"
-path = "src/corpus.rs"

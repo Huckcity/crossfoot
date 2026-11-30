@@ -9,6 +9,7 @@
 //! usage: conformance <suite> [--filter S] [--limit N] [--threads N] [--fails N] [--json OUT]
 //!        conformance --list
 
+#[path = "formula_check.rs"]
 mod formula_check;
 
 use std::collections::BTreeMap;
@@ -337,7 +338,7 @@ struct Report {
     outcomes: Vec<Outcome>,
 }
 
-fn main() -> anyhow::Result<()> {
+pub fn main_with(packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>) -> anyhow::Result<()> {
     let args = Args::parse();
     if args.list || args.suite.is_none() {
         for s in SUITES {
@@ -372,7 +373,7 @@ fn main() -> anyhow::Result<()> {
             }
         }
     }
-    let engine = Arc::new(Engine::new(Arc::new(resolver)));
+    let engine = Arc::new(Engine::new(Arc::new(resolver)).with_rule_packs(packs));
     let pool = rayon::ThreadPoolBuilder::new().num_threads(args.threads).stack_size(64 << 20).build()?;
     let outcomes: Vec<Outcome> = pool.install(|| vars.par_iter().map(|v| run_one(&engine, v, suite.mode)).collect());
     let total = outcomes.len();

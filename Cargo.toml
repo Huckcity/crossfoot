@@ -20,10 +20,8 @@ crossfoot-calc = { path = "crates/calc" }
 crossfoot-xpath = { path = "crates/xpath" }
 crossfoot-formula = { path = "crates/formula" }
 crossfoot-table = { path = "crates/table" }
-crossfoot-rules = { path = "crates/rules" }
 crossfoot-oim = { path = "crates/oim" }
 crossfoot-render = { path = "crates/render" }
-crossfoot-tagger = { path = "crates/tagger" }
 crossfoot = { path = "crates/engine" }
 indexmap = "2"
 num-bigint = "0.4"

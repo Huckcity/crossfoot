@@ -54,6 +54,8 @@ pub struct Loaded {
 pub struct Engine {
     pub resolver: Arc<dyn Resolver>,
     pub cache: Arc<DocCache>,
+    /// Registered filing rule packs (Crossfoot Pro registers its packs here).
+    pub rule_packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>,
 }
 
 /// Directory holding the standard XBRL schemas (Arelle-style cache layout).
@@ -87,7 +89,13 @@ pub fn default_resolver(cache_dirs: &[PathBuf]) -> StdResolver {
 
 impl Engine {
     pub fn new(resolver: Arc<dyn Resolver>) -> Engine {
-        Engine { resolver, cache: Arc::new(DocCache::new()) }
+        Engine { resolver, cache: Arc::new(DocCache::new()), rule_packs: Vec::new() }
+    }
+
+    /// Register rule pack providers.
+    pub fn with_rule_packs(mut self, packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>) -> Engine {
+        self.rule_packs = packs;
+        self
     }
 
     fn parse_entry(&self, uri: &str) -> Result<Arc<crossfoot_core::Document>, Diagnostic> {
@@ -143,7 +151,7 @@ impl Engine {
                 diags.push(Diagnostic::error("rpe:missingReportsDirectory", format!("{} has no reports directory", e)));
             }
         }
-        let sub = Engine { resolver: Arc::new(overlay), cache: self.cache.clone() };
+        let sub = Engine { resolver: Arc::new(overlay), cache: self.cache.clone(), rule_packs: self.rule_packs.clone() };
         let mut loaded = sub.load_plain(&docs);
         diags.append(&mut loaded.diags);
         loaded.diags = diags;
@@ -260,9 +268,12 @@ impl Engine {
             }
         }
         if !opts.rules.is_empty() {
-            let ctx = crossfoot_rules::RuleContext { dts, instances: &loaded.instances, entries: &loaded.entries, package: loaded.package.as_deref() };
+            let ctx = crossfoot_core::rules::RuleContext { dts, instances: &loaded.instances, entries: &loaded.entries, package: loaded.package.as_deref() };
             for pack in &opts.rules {
-                out.extend(crossfoot_rules::run(pack, &ctx));
+                match self.rule_packs.iter().find(|p| p.names().contains(&pack.as_str())) {
+                    Some(p) => out.extend(p.run(pack, &ctx)),
+                    None => out.push(Diagnostic::error("crossfoot:rulePackUnavailable", format!("rule pack '{}' is part of Crossfoot Pro and is not in this build", pack))),
+                }
             }
         }
         if opts.inline {

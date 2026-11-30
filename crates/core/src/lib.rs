@@ -11,6 +11,7 @@ pub mod datetime;
 pub mod diag;
 pub mod model;
 pub mod resolve;
+pub mod rules;
 
 pub use crossfoot_xml as xml;
 pub use crossfoot_xml::{Atom, Document, Node, NodeId, QName};
