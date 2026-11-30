@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use crossfoot_core::xml::{resolve_uri, Node, NodeId};
 use crossfoot_core::xsd::XS;
 use crossfoot_core::{
-    ns, ArcroleType, Atom, BaseSetKey, Decimal, Diagnostic, DocId, DocKind, Dts, Endpoint, QName, RelId, Relationship, Resource, ResourceId, RoleType,
+    ns, ArcroleType, Atom, BaseSetKey, Decimal, Diagnostic, DocId, DocKind, Dts, Endpoint, QName,
+    RelId, Relationship, Resource, ResourceId, RoleType,
 };
 
 /// Resolve an href (absolute URI with fragment) to a node in a DTS document. Supports
@@ -104,13 +105,20 @@ pub(crate) fn build_role_types(dts: &mut Dts) {
         if d.kind != DocKind::Schema {
             continue;
         }
-        let Some(root) = d.doc.document_element() else { continue };
+        let Some(root) = d.doc.document_element() else {
+            continue;
+        };
         for n in root.descendant_elements() {
             if n.ns() != ns::LINK {
                 continue;
             }
-            let used_on: Vec<QName> = n.elements_named(ns::LINK, "usedOn").filter_map(|u| u.resolve_qname(&u.string_value(), true)).collect();
-            let definition = n.first_element_named(ns::LINK, "definition").map(|x| x.string_value());
+            let used_on: Vec<QName> = n
+                .elements_named(ns::LINK, "usedOn")
+                .filter_map(|u| u.resolve_qname(&u.string_value(), true))
+                .collect();
+            let definition = n
+                .first_element_named(ns::LINK, "definition")
+                .map(|x| x.string_value());
             match n.local() {
                 "roleType" => roles.push(RoleType {
                     uri: Atom::from(n.att("roleURI").unwrap_or("").trim()),
@@ -141,6 +149,9 @@ pub(crate) fn build_role_types(dts: &mut Dts) {
     }
 }
 
+/// Equivalent-relationship groups of one base set: (from, to, non-exempt attributes) -> arcs.
+type EquivGroups = indexmap::IndexMap<(Endpoint, Endpoint, Vec<(QName, String)>), Vec<usize>>;
+
 struct PendingArc {
     rel: Relationship,
     /// Non-exempt attributes, for equivalence.
@@ -155,7 +166,7 @@ fn decimal_attr(n: Node<'_>, name: &str) -> Option<Decimal> {
 fn norm_attr_value(v: &str) -> String {
     let t = v.trim();
     if let Some(d) = Decimal::parse_sci(t) {
-        return format!("#num:{}", d.canonical());
+        return format!("n:{}", d.canonical());
     }
     t.to_string()
 }
@@ -169,6 +180,7 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
     let mut resources: Vec<Resource> = Vec::new();
     let mut resource_at: HashMap<(DocId, NodeId), ResourceId> = HashMap::new();
     let mut pending: Vec<PendingArc> = Vec::new();
+    let mut attr_types: HashMap<(QName, QName), Option<QName>> = HashMap::new();
 
     // gather all link:linkbase elements (standalone or embedded in schema appinfo)
     let mut linkbase_roots: Vec<(DocId, NodeId)> = Vec::new();
@@ -235,8 +247,12 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
             for c in link.elements() {
                 match c.attr(ns::XLINK, "type") {
                     Some("locator") => {
-                        let Some(label) = c.attr(ns::XLINK, "label") else { continue };
-                        let Some(h) = c.attr(ns::XLINK, "href") else { continue };
+                        let Some(label) = c.attr(ns::XLINK, "label") else {
+                            continue;
+                        };
+                        let Some(h) = c.attr(ns::XLINK, "href") else {
+                            continue;
+                        };
                         let href = resolve_uri(&c.base_uri(), h);
                         let ep = match resolve_href(dts, &href) {
                             Some((d, n)) => {
@@ -249,8 +265,17 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
                                 }
                             }
                             None => {
+                                // only link:loc drives discovery; custom locators may point
+                                // outside the DTS (XBRL 2.1 §3.2, conformance 230-02)
+                                if !c.is(ns::LINK, "loc") {
+                                    continue;
+                                }
                                 diags.push(
-                                    Diagnostic::error("xbrl.3.5.3.7.2:locatorHref", format!("locator href {} does not resolve", h)).at(c),
+                                    Diagnostic::error(
+                                        "xbrl.3.5.3.7.2:locatorHref",
+                                        format!("locator href {} does not resolve", h),
+                                    )
+                                    .at(c),
                                 );
                                 continue;
                             }
@@ -258,8 +283,13 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
                         labels.entry(label).or_default().push(ep);
                     }
                     Some("resource") => {
-                        if let (Some(label), Some(rid)) = (c.attr(ns::XLINK, "label"), resource_at.get(&(doc_id, c.id))) {
-                            labels.entry(label).or_default().push(Endpoint::Resource(*rid));
+                        if let (Some(label), Some(rid)) =
+                            (c.attr(ns::XLINK, "label"), resource_at.get(&(doc_id, c.id)))
+                        {
+                            labels
+                                .entry(label)
+                                .or_default()
+                                .push(Endpoint::Resource(*rid));
                         }
                     }
                     _ => {}
@@ -269,22 +299,60 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
                 if arc.attr(ns::XLINK, "type") != Some("arc") {
                     continue;
                 }
-                let (Some(from), Some(to)) = (arc.attr(ns::XLINK, "from"), arc.attr(ns::XLINK, "to")) else { continue };
+                let (Some(from), Some(to)) =
+                    (arc.attr(ns::XLINK, "from"), arc.attr(ns::XLINK, "to"))
+                else {
+                    continue;
+                };
                 let arcrole = Atom::from(arc.attr(ns::XLINK, "arcrole").unwrap_or("").trim());
-                let (Some(froms), Some(tos)) = (labels.get(from), labels.get(to)) else { continue };
+                let (Some(froms), Some(tos)) = (labels.get(from), labels.get(to)) else {
+                    continue;
+                };
                 let order = decimal_attr(arc, "order").unwrap_or_else(|| Decimal::from_i64(1));
-                let priority: i32 = arc.att("priority").and_then(|p| p.trim().parse().ok()).unwrap_or(0);
-                let prohibited = arc.att("use").map(|u| u.trim() == "prohibited").unwrap_or(false);
+                let priority: i32 = arc
+                    .att("priority")
+                    .and_then(|p| p.trim().parse().ok())
+                    .unwrap_or(0);
+                let prohibited = arc
+                    .att("use")
+                    .map(|u| u.trim() == "prohibited")
+                    .unwrap_or(false);
                 let weight = decimal_attr(arc, "weight");
                 let preferred_label = arc.attr_atom("", "preferredLabel").cloned();
-                let mut key_attrs: Vec<(QName, String)> = arc
-                    .attributes()
+                let mut key_attrs: Vec<(QName, String)> = Vec::new();
+                for a in arc.attributes() {
+                    if a.name.ns.as_ref() == ns::XLINK
+                        || (a.name.ns.is_empty() && matches!(&*a.name.local, "use" | "priority"))
+                        || (a.name.ns.as_ref() == "http://www.w3.org/2000/xmlns/")
+                    {
+                        continue;
+                    }
+                    let aq = QName::new(&a.name.ns, &a.name.local);
+                    let ty = attr_types
+                        .entry((arc.name().clone(), aq.clone()))
+                        .or_insert_with(|| {
+                            let et = dts
+                                .schemas
+                                .element(arc.name())
+                                .and_then(|e| e.type_name.clone());
+                            et.and_then(|t| crate::schema_util::attribute_info(dts, &t, &aq))
+                                .and_then(|i| i.type_name)
+                        })
+                        .clone();
+                    let v = match ty
+                        .and_then(|t| dts.schemas.validate_simple(&t, &a.value, Some(arc)).ok())
+                    {
+                        Some(val) => crate::schema_util::value_key(&val)
+                            .unwrap_or_else(|| format!("#nan#{}", a.value)),
+                        None => norm_attr_value(&a.value),
+                    };
+                    key_attrs.push((aq, v));
+                }
+                if !key_attrs
                     .iter()
-                    .filter(|a| a.name.ns.as_ref() != ns::XLINK && !(a.name.ns.is_empty() && matches!(&*a.name.local, "use" | "priority")))
-                    .map(|a| (a.name.clone(), norm_attr_value(&a.value)))
-                    .collect();
-                if !key_attrs.iter().any(|(q, _)| q.ns.is_empty() && &*q.local == "order") {
-                    key_attrs.push((QName::new("", "order"), "#num:1".into()));
+                    .any(|(q, _)| q.ns.is_empty() && &*q.local == "order")
+                {
+                    key_attrs.push((QName::new("", "order"), "n:1".into()));
                 }
                 key_attrs.sort_by(|a, b| a.0.cmp(&b.0));
                 for f in froms {
@@ -315,11 +383,21 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
 
     // base sets, then equivalence groups with prohibition / override
     let mut arcs: Vec<Relationship> = Vec::with_capacity(pending.len());
-    let mut groups: indexmap::IndexMap<BaseSetKey, indexmap::IndexMap<(Endpoint, Endpoint, Vec<(QName, String)>), Vec<usize>>> = indexmap::IndexMap::new();
+    let mut groups: indexmap::IndexMap<BaseSetKey, EquivGroups> = indexmap::IndexMap::new();
     for p in pending {
         let idx = arcs.len();
-        let key = BaseSetKey { arcrole: p.rel.arcrole.clone(), link_role: p.rel.link_role.clone(), link_name: p.rel.link_name.clone(), arc_name: p.rel.arc_name.clone() };
-        groups.entry(key).or_default().entry((p.rel.from.clone(), p.rel.to.clone(), p.key_attrs)).or_default().push(idx);
+        let key = BaseSetKey {
+            arcrole: p.rel.arcrole.clone(),
+            link_role: p.rel.link_role.clone(),
+            link_name: p.rel.link_name.clone(),
+            arc_name: p.rel.arc_name.clone(),
+        };
+        groups
+            .entry(key)
+            .or_default()
+            .entry((p.rel.from.clone(), p.rel.to.clone(), p.key_attrs))
+            .or_default()
+            .push(idx);
         arcs.push(p.rel);
     }
     let mut networks: indexmap::IndexMap<BaseSetKey, Vec<RelId>> = indexmap::IndexMap::new();
@@ -327,7 +405,11 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
         let mut effective: Vec<usize> = Vec::new();
         for (_, members) in eq {
             let maxp = members.iter().map(|&i| arcs[i].priority).max().unwrap();
-            let top: Vec<usize> = members.iter().copied().filter(|&i| arcs[i].priority == maxp).collect();
+            let top: Vec<usize> = members
+                .iter()
+                .copied()
+                .filter(|&i| arcs[i].priority == maxp)
+                .collect();
             if top.iter().any(|&i| arcs[i].prohibited) {
                 continue;
             }
@@ -335,7 +417,10 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
         }
         effective.sort();
         if !effective.is_empty() {
-            networks.insert(key, effective.into_iter().map(|i| RelId(i as u32)).collect());
+            networks.insert(
+                key,
+                effective.into_iter().map(|i| RelId(i as u32)).collect(),
+            );
         }
     }
     dts.resources = resources;
@@ -349,7 +434,7 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() + 0 && i + 2 <= b.len() - 1 {
+        if b[i] == b'%' && i + 2 < b.len() {
             if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
                 out.push(v);
                 i += 3;

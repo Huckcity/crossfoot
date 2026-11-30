@@ -264,6 +264,7 @@ name = "crossfoot-calc"
 version = "0.1.0"
 dependencies = [
  "crossfoot-core",
+ "crossfoot-instance",
 ]
 
 [[package]]
@@ -334,6 +335,7 @@ name = "crossfoot-instance"
 version = "0.1.0"
 dependencies = [
  "crossfoot-core",
+ "crossfoot-dts",
  "indexmap",
 ]
 

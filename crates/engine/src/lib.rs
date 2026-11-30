@@ -142,7 +142,19 @@ impl Engine {
                         }
                     }
                 }
-                let (dts, d2) = crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &Default::default());
+                let mut extra = Vec::new();
+                if let Some(root) = first.document_element() {
+                    if let Some(sl) = root.attr(crossfoot_core::ns::XSI, "schemaLocation") {
+                        let toks: Vec<&str> = sl.split_whitespace().collect();
+                        for pair in toks.chunks(2) {
+                            if pair.len() == 2 {
+                                extra.push(crossfoot_core::xml::resolve_uri(&root.base_uri(), pair[1]));
+                            }
+                        }
+                    }
+                }
+                let opts = crossfoot_dts::DtsOptions { extra_schemas: extra, ..Default::default() };
+                let (dts, d2) = crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &opts);
                 diags.extend(d2);
                 let (inst, d3) = crossfoot_instance::load_instance(first, &dts);
                 diags.extend(d3);
