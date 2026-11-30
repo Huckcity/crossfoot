@@ -16,3 +16,4 @@ crossfoot-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 wasm-bindgen = "=0.2.130"
+zip.workspace = true

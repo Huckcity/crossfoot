@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browser validator: check an iXBRL filing on your computer | Crossfoot</title>
+<meta name="description" content="Validate an Inline XBRL or XBRL filing in your browser with the Crossfoot engine. The file stays on your computer; only public taxonomy files are fetched. See every tagged fact in the report and every error explained.">
+<link rel="canonical" href="https://crossfoot.dev/app/">
+<meta property="og:title" content="Browser validator | Crossfoot">
+<meta property="og:description" content="Validate an iXBRL filing in your browser. The file stays on your computer.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#f2f0e3">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/SourceSerif4-opsz.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="/app/app.js?v=__V__">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/app/app.css?v=__V__">
+</head>
+<body class="app">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap app-wrap top-in">
+  <a class="brand" href="/"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 14.5 L12 21 L27 5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 25.5 H29 M3 29.5 H29" stroke="currentColor" stroke-width="1.8"/></svg><span>Crossfoot</span></a>
+  <nav aria-label="Main">
+    <a href="/conformance/">Conformance</a>
+    <a href="/pricing/">Pricing</a>
+    <a href="/docs/cli/">CLI</a>
+    <a href="/arelle-alternative/">Compared with Arelle</a>
+  </nav>
+</div></header>
+
+<main id="main" class="wrap app-wrap">
+  <div class="sr-live vh" role="status" aria-live="polite" id="live"></div>
+
+  <!-- empty: choose a file -->
+  <section id="empty" class="empty">
+    <h1>Validate an XBRL filing in your browser.</h1>
+    <p class="lede">Open an iXBRL report and Crossfoot validates it here, on your computer: XBRL 2.1, Dimensions, Inline XBRL 1.1 and calculations. Then read the report with every tagged figure outlined, click one to see what it says, and see each error explained.</p>
+    <div class="drop" id="drop">
+      <span class="drop-head"><span>Working paper</span><span>Ref. V/1</span></span>
+      <span class="drop-title">Drop a filing here</span>
+      <span class="drop-or">or <button class="btn" id="pick" type="button">Choose a file</button></span>
+      <span class="drop-kinds">
+        <span><b>iXBRL report</b> <code>.html</code> <code>.xhtml</code></span>
+        <span><b>Report package</b> <code>.zip</code> <code>.xbri</code></span>
+        <span><b>XBRL instance</b> <code>.xbrl</code> <code>.xml</code></span>
+      </span>
+      <input type="file" id="file" class="vh" tabindex="-1" multiple accept=".html,.htm,.xhtml,.zip,.xbri,.xbr,.xbrl,.xml,.xsd">
+    </div>
+    <dl class="promises">
+      <dt>Your file stays here</dt>
+      <dd>The filing is read and validated inside this browser tab. It is not uploaded, not stored and not sent anywhere.</dd>
+      <dt>What is fetched</dt>
+      <dd>Only the public taxonomy files the filing names (for a UK filing, the FRC taxonomy), through crossfoot.dev's taxonomy mirror. Nothing about your file goes with them.</dd>
+      <dt>What is not checked</dt>
+      <dd>Filing rules (ESEF, UK FRC/HMRC), Formula assertions and statement rendering are in <a href="/pricing/">Pro</a>. The free validator says so rather than pass a filing it has not fully checked.</dd>
+    </dl>
+  </section>
+
+  <!-- loading -->
+  <section id="loading" class="loading" hidden aria-labelledby="loading-h">
+    <h1 id="loading-h">Checking <span id="loading-name"></span></h1>
+    <div class="paper steps-paper">
+      <ol class="steps" id="steps">
+        <li data-step="engine"><span class="st"></span><span class="sl">Start the engine</span><span class="sv"></span></li>
+        <li data-step="read"><span class="st"></span><span class="sl">Read the filing</span><span class="sv"></span></li>
+        <li data-step="fetch"><span class="st"></span><span class="sl">Fetch the taxonomy</span><span class="sv" id="fetch-count"></span></li>
+        <li data-step="validate"><span class="st"></span><span class="sl">Validate</span><span class="sv"></span></li>
+      </ol>
+      <div class="meter" aria-hidden="true"><span id="meter"></span></div>
+      <p class="current"><code id="current">&nbsp;</code></p>
+    </div>
+    <p class="small">The first filing from a taxonomy takes longest: its files are fetched once, then your browser keeps them.</p>
+  </section>
+
+  <!-- error -->
+  <section id="failed" class="failed" hidden>
+    <h1>The file could not be checked.</h1>
+    <p class="err-line"><svg class="tm bad" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5 L13.5 13.5 M13.5 2.5 L2.5 13.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg> <span id="failed-msg"></span></p>
+    <p><button class="btn" type="button" data-action="another">Open another file</button></p>
+  </section>
+
+  <!-- results -->
+  <section id="results" class="results" hidden>
+    <div class="res-head">
+      <div class="res-title">
+        <h1 id="res-name"></h1>
+        <p class="res-sub" id="res-sub"></p>
+      </div>
+      <button class="btn ghost small" type="button" data-action="another">Open another file</button>
+    </div>
+    <dl class="summary" id="summary"></dl>
+    <hr class="total">
+
+    <div class="work" id="work">
+      <div class="viewer" id="viewer">
+        <div class="viewer-bar">
+          <label for="doc-select" class="vh">Report document</label>
+          <select id="doc-select" hidden></select>
+          <span class="viewer-note" id="viewer-note">Tagged figures are outlined. Click one to read its fact.</span>
+          <button type="button" class="btn ghost small fit" id="fit" hidden aria-pressed="false">Fit to width</button>
+        </div>
+        <iframe id="frame" title="The report" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+        <div class="no-frame" id="no-frame" hidden></div>
+      </div>
+
+      <div class="panel" id="panel">
+        <div class="tabs" role="tablist" aria-label="Results">
+          <button role="tab" id="tab-fact" aria-controls="pane-fact" aria-selected="false" tabindex="-1">Fact</button>
+          <button role="tab" id="tab-facts" aria-controls="pane-facts" aria-selected="true">Facts <span class="count" id="n-facts"></span></button>
+          <button role="tab" id="tab-issues" aria-controls="pane-issues" aria-selected="false" tabindex="-1">Validation <span class="count" id="n-issues"></span></button>
+        </div>
+
+        <div role="tabpanel" id="pane-fact" aria-labelledby="tab-fact" class="pane" hidden tabindex="-1"></div>
+
+        <div role="tabpanel" id="pane-facts" aria-labelledby="tab-facts" class="pane">
+          <div class="filters">
+            <label class="search"><span class="vh">Search concepts, labels and values</span>
+              <input type="search" id="q" placeholder="Search concept, label or value" autocomplete="off" spellcheck="false"><kbd title="Press / to search">/</kbd></label>
+            <label><span>Period</span> <select id="f-period"></select></label>
+            <label><span>Dimension</span> <select id="f-dim"></select></label>
+            <label class="check"><input type="checkbox" id="f-err"> <span>Only facts with errors</span></label>
+          </div>
+          <p class="shown small" id="shown"></p>
+          <div class="table-scroll">
+            <table class="ledger facts-table">
+              <thead><tr><th scope="col" class="mk"><span class="vh">Errors</span></th><th scope="col">Concept</th><th scope="col">Period</th><th scope="col" class="num">Value</th></tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <p><button type="button" class="btn ghost small" id="more" hidden>Show more</button></p>
+        </div>
+
+        <div role="tabpanel" id="pane-issues" aria-labelledby="tab-issues" class="pane" hidden></div>
+
+        <p class="pro small">Not in the free validator: ESEF and UK filing rule packs, statements rendered from the presentation linkbase, and xBRL-JSON export. Those are Pro, £490 a seat a year. <a href="/pricing/">See pricing</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <p class="privacy small" id="privacy">Files you open here are processed in this browser tab and never uploaded. The page fetches public taxonomy files only.</p>
+</main>
+
+<div class="dropping" id="dropping" hidden><span>Drop to check this filing</span></div>
+
+<footer class="foot"><div class="wrap app-wrap foot-in">
+  <p>Crossfoot is made and sold by ALGD LTD, Omagh, Northern Ireland. The engine is open source under AGPL-3.0; Pro, Team and Server/SDK are yearly licences.</p>
+  <ul class="foot-links">
+    <li><a href="/pricing/">Pricing</a></li>
+    <li><a href="/conformance/">Conformance</a></li>
+    <li><a href="/docs/cli/">CLI</a></li>
+    <li><a href="/terms/">Terms</a></li>
+    <li><a href="/privacy/">Privacy</a></li>
+    <li><a href="mailto:support@crossfoot.dev">support@crossfoot.dev</a></li>
+  </ul>
+</div></footer>
+<script type="module" src="/app/app.js?v=__V__"></script>
+</body>
+</html>
