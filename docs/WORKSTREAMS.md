@@ -35,8 +35,8 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 | orchestrator | contracts, engine, cli, bench, docs | scoreboard | spine done | see SCOREBOARD.md |
 | xbrl21 | `crates/dts`, `crates/instance`, `crates/calc` | `conformance xbrl21` | wave 1: DTS/instance/calc rules, Calc 1.1, lax validation | 99.50% (baseline 60.56%); left: 2 UPA (xsd stream), 1 needs xsi:schemaLocation schemas (proposal below) |
 | xsd | `crates/xsd` (implementation) | `conformance xsd` (10,085 XSTS value/facet variations) | wave 1: simple types + content models | 99.77% (10,062/10,085) |
-| dimensions | `crates/dimensions` | `conformance dimensions` | wave 1 | baseline 52.45% |
-| inline | `crates/inline` | `conformance inline` + corpus compare | wave 1 | baseline 22.67% |
+| dimensions | `crates/dimensions` | `conformance dimensions` | wave 1 done | 100% (347/347) |
+| inline | `crates/inline` | `conformance inline` + corpus compare | wave 1 done (blocked: runner multi-target, suite package) | strict 95.47% (400/419; 419/419 with proposals 1–3); CH e2e 94/94 filings identical, recall/precision 1.0 |
 | formula | `crates/xpath`, `crates/formula`, `bench/runner/src/formula_check.rs` | `conformance formula` | wave 1 | baseline 80.32% (counts not yet checked) |
 | table | `crates/table` | `conformance table` | wave 2 | baseline 72.80% |
 | rules | `crates/rules` | `conformance esef`, `conformance utr` | wave 2 | — |
@@ -74,3 +74,28 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
   now reports unresolved type/element/attribute/group references (`xmlSchema:typeNotFound`,
   `xmlSchema:refNotFound`) and registers chameleon-included components under the includer's
   namespace; anonymous types of local elements/attributes are registered in `types`.
+1. **inline — compare each target output separately** (`bench/runner/src/conformance.rs`).
+   17 valid inline variations list several expected outputs (`<instance target="T">…</instance>`).
+   The runner keeps only the last one and compares it with the dump of *all* loaded instances,
+   so a correct multi-target extraction can never match. Change `Variation::expected_instance:
+   Option<String>` to `expected_instances: Vec<(Option<String>, String)>` (target attribute,
+   URI) and, in `run_one` for `mode == "inline"`, compare every pair with
+   `canonical::dump(&loaded.dts, inst)` of the instance whose
+   `InstanceSource::Inline { target, .. }` equals that target (no instance → empty list).
+   Verified out of band with `cargo run -p crossfoot-inline --example ixtargets -- <suite>/tests`:
+   all 35 per-target outputs match apart from fraction values, which differ there only because
+   that example runs without a DTS.
+2. **inline — install the suite's taxonomy package.** `tests/schemas/www.example.com.zip` is a
+   taxonomy package that the suite README says must be configured; without it
+   `PASS-baseURI-on-ix-references-multiRefs` and `PASS-ix-references-rule-multiple-xmlBase` fail
+   with `IOerror` (DTS discovery of `http://www.example.com/...`). Either unpack it into the cache
+   (`<cache>/http/www.example.com/…`) in the bench setup, or have the resolver honour taxonomy
+   package catalogs (`META-INF/catalog.xml`).
+3. **engine — one DTS per inline target.** `Engine::load` discovers a single DTS from the union
+   of every target's `schemaRef`/`linkbaseRef`. Targets may reference different taxonomies
+   (`PASS-references-ix-target-attr` uses `schema1.xsd` for the default target and
+   `schema2.xsd` for `TARGET`, which declare the same elements → `xmlSchema:duplicateElement`).
+   Minimal change: discover from the default target's references only (`set.instances[0]`, which
+   is what Arelle loads by default) and validate the other targets' instances against their own
+   DTS when `Loaded` can hold one per instance (e.g. `Loaded::target_dts: Vec<Dts>` parallel to
+   `instances`).
