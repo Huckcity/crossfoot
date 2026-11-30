@@ -36,7 +36,7 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 | xbrl21 | `crates/dts`, `crates/instance`, `crates/calc` | `conformance xbrl21` | wave 1 | baseline 60.56% |
 | xsd | `crates/xsd` (implementation) | `conformance xsd` (10,085 XSTS value/facet variations) | wave 1 | baseline 53.90% |
 | dimensions | `crates/dimensions` | `conformance dimensions` | wave 1 | baseline 52.45% |
-| inline | `crates/inline` | `conformance inline` + corpus compare | wave 1 done (blocked: runner multi-target, suite package) | strict 95.47% (400/419; 417/419 with proposals 1–2); CH e2e recall/precision 1.0 |
+| inline | `crates/inline` | `conformance inline` + corpus compare | wave 1 done (blocked: runner multi-target, suite package) | strict 95.47% (400/419; 419/419 with proposals 1–3); CH e2e 94/94 filings identical, recall/precision 1.0 |
 | formula | `crates/xpath`, `crates/formula`, `bench/runner/src/formula_check.rs` | `conformance formula` | wave 1 | baseline 80.32% (counts not yet checked) |
 | table | `crates/table` | `conformance table` | wave 2 | baseline 72.80% |
 | rules | `crates/rules` | `conformance esef`, `conformance utr` | wave 2 | — |
