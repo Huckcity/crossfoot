@@ -590,7 +590,15 @@ impl<'a> Proc<'a> {
                 let q = qname_arg(a, 1)?;
                 let arc = self.dts.arc_node(r);
                 let el = if name == "relationship-attribute" { Some(arc) } else { arc.parent_element() };
-                Ok(el.and_then(|e| e.attr(&q.ns, &q.local)).map(|v| Item::Atomic(Atomic::Untyped(Rc::from(v)))).into_iter().collect())
+                Ok(el
+                    .and_then(|e| e.attr(&q.ns, &q.local))
+                    .map(|v| match (q.ns.is_empty() && matches!(&*q.local, "weight" | "order" | "priority"), crossfoot_xpath::xdm::decimal::Decimal::parse(v.trim())) {
+                        (true, Some(d)) if &*q.local == "priority" => Item::int(d.to_i128()),
+                        (true, Some(d)) => Item::decimal(d),
+                        _ => Item::Atomic(Atomic::Untyped(Rc::from(v))),
+                    })
+                    .into_iter()
+                    .collect())
             }
             "relationship-name" | "relationship-link-name" => {
                 let r = self.rel_arg(a, 0)?;

@@ -828,7 +828,8 @@ impl<'a> Proc<'a> {
                     }
                     if abs.is_some() || prop.is_some() {
                         let expr = abs.or(prop).unwrap();
-                        let r = self.eval_expr(None, n, expr, Some(Item::double(dv))).ok().and_then(|v| atomize(&v).ok()).and_then(|v| v.into_iter().next()).map(|a| a.to_f64());
+                        let cst = self.consis_state(*ca);
+                        let r = self.eval_expr(Some(&cst), n, expr, Some(Item::double(dv))).ok().and_then(|v| atomize(&v).ok()).and_then(|v| v.into_iter().next()).map(|a| a.to_f64());
                         match r {
                             Some(mut acc) => {
                                 if prop.is_some() && abs.is_none() {
@@ -864,6 +865,47 @@ impl<'a> Proc<'a> {
     }
 
     pub fn consistency_nil(&self, _formula: ResourceId) {}
+
+    /// Evaluation scope of a consistency assertion: its parameter arcs by name, then all
+    /// parameters by their own names.
+    fn consis_state(&self, ca: ResourceId) -> EvalState {
+        let mut g: HashMap<xp::XQ, usize> = HashMap::new();
+        let mut names: Vec<QName> = Vec::new();
+        let mut vals: Vec<Option<std::rc::Rc<Seq>>> = Vec::new();
+        for (rid, r) in self.dts.relationships(AR_CONSIS_PARAM, None) {
+            if self.model.endpoint_res(&r.from) != Some(ca) {
+                continue;
+            }
+            let Some(t) = self.model.endpoint_res(&r.to) else { continue };
+            let arc = self.dts.arc_node(rid);
+            let Some(name) = arc.att("name").and_then(|n| xp::resolve_qname_nodefault(arc, n)) else { continue };
+            if !g.contains_key(&xp::xq(&name)) {
+                g.insert(xp::xq(&name), names.len());
+                names.push(name);
+                vals.push(self.param_value(t));
+            }
+        }
+        let params = self.params.borrow();
+        for p in &self.model.params {
+            if !g.contains_key(&xp::xq(&p.name)) {
+                g.insert(xp::xq(&p.name), names.len());
+                names.push(p.name.clone());
+                vals.push(params.get(&p.name).cloned());
+            }
+        }
+        EvalState {
+            vsi: 2_000_000 + ca.0 as usize,
+            scope: std::rc::Rc::new(crate::eval::Scope { globals: std::rc::Rc::new(g), names }),
+            vals,
+            bindings: vec![],
+            uaf: HashMap::new(),
+            evals: vec![],
+            exist_count: 0,
+            sat: 0,
+            unsat: 0,
+            messages: vec![],
+        }
+    }
 
     fn out_matches(&self, of: &OutFact, f: usize, numeric: bool) -> bool {
         let fi = &self.facts[f];
