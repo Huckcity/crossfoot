@@ -1,10 +1,12 @@
 [package]
 name = "crossfoot-xpath"
-description = "XPath 2.0 engine for XBRL formula (Crossfoot)"
+description = "XPath 2.0 engine for XBRL formula (Crossfoot); derived from xmloom (MIT)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
-crossfoot-core.workspace = true
+unicode-general-category = "1"
+unicode-normalization = "0.1"
+unicode-blocks = "0.1"

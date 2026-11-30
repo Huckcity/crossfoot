@@ -4,6 +4,18 @@
 //! Contract (frozen): `FormulaOptions`, `FormulaResult`, `AssertionResult`, `run`,
 //! `validate_linkbases`.
 
+mod aspects;
+mod deps;
+mod eval;
+mod filters;
+mod functions;
+mod messages;
+mod model;
+mod output;
+mod relations;
+mod statics;
+mod xp;
+
 use crossfoot_core::{Diagnostic, Dts, Instance};
 
 #[derive(Clone, Debug, Default)]
@@ -31,12 +43,49 @@ pub struct FormulaResult {
     pub output_instance: Option<String>,
 }
 
+/// Does the DTS contain any formula linkbase resources?
+fn has_formula(dts: &Dts) -> bool {
+    dts.resources.iter().any(|r| model::is_formula_ns(&r.element.ns) && !matches!(&*r.element.ns, crossfoot_core::ns::GEN_LABEL | crossfoot_core::ns::GEN_REFERENCE))
+}
+
 /// Static validation of formula linkbases (`xbrlfe:*`, `xbrlve:*`, ...).
-pub fn validate_linkbases(_dts: &Dts) -> Vec<Diagnostic> {
-    Vec::new()
+pub fn validate_linkbases(dts: &Dts) -> Vec<Diagnostic> {
+    if !has_formula(dts) {
+        return Vec::new();
+    }
+    statics::validate(dts)
 }
 
 /// Evaluate all formulas and assertions of the DTS against an instance.
-pub fn run(_dts: &Dts, _inst: &Instance, _opts: &FormulaOptions) -> FormulaResult {
-    FormulaResult::default()
+pub fn run(dts: &Dts, inst: &Instance, _opts: &FormulaOptions) -> FormulaResult {
+    if !has_formula(dts) {
+        return FormulaResult::default();
+    }
+    if statics::validate(dts).iter().any(|d| d.is_error()) {
+        return FormulaResult::default();
+    }
+    let p = eval::Proc::new(dts, inst);
+    p.run();
+    let mut res = FormulaResult { diags: p.diags.borrow().clone(), ..Default::default() };
+    for (r, s, n, msgs) in p.results.borrow().iter() {
+        let rr = dts.resource(*r);
+        res.assertions.push(AssertionResult {
+            assertion: rr.xlabel.to_string(),
+            id: rr.id.as_ref().map(|s| s.to_string()),
+            satisfied: *s,
+            not_satisfied: *n,
+            messages: msgs.clone(),
+        });
+    }
+    for (ca, _) in &p.model.consistency {
+        let c = p.consis.borrow();
+        let (s, n, m) = c.get(ca).cloned().unwrap_or((0, 0, vec![]));
+        let rr = dts.resource(*ca);
+        res.assertions.push(AssertionResult { assertion: rr.xlabel.to_string(), id: rr.id.as_ref().map(|s| s.to_string()), satisfied: s, not_satisfied: n, messages: m });
+    }
+    let out = p.out.borrow();
+    if !out.is_empty() {
+        res.output_instance = Some(output::serialize(&p, &out));
+    }
+    res
 }
