@@ -59,6 +59,28 @@ enum Cmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Convert to xBRL-JSON or xBRL-CSV (Pro), or from xBRL-JSON back to XBRL XML.
+    Convert {
+        file: String,
+        /// json, csv or xml
+        #[arg(long)]
+        to: String,
+        /// Output file (json/xml) or directory (csv); standard output when omitted (json/xml).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Render financial statements from the presentation linkbase as HTML or JSON (Pro).
+    Render {
+        file: String,
+        /// html or json
+        #[arg(long, default_value = "html")]
+        format: String,
+        /// Every presentation role and row, including ones without facts.
+        #[arg(long)]
+        all: bool,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
     /// Manage the Crossfoot Pro licence key.
     Licence {
         #[command(subcommand)]
@@ -321,6 +343,66 @@ pub fn main_with(
                 None => println!("{}", xml),
             }
             eprintln!("{} table(s)", layouts.len());
+        }
+        Cmd::Convert { file, to, out } => {
+            refresh_revocations();
+            require(&entitlements()?, crossfoot_licence::Feature::Oim)?;
+            let write = |text: String, out: &Option<PathBuf>| -> anyhow::Result<()> {
+                match out {
+                    Some(p) => std::fs::write(p, text)?,
+                    None => println!("{}", text),
+                }
+                Ok(())
+            };
+            match to.as_str() {
+                "xml" => {
+                    let text = std::fs::read_to_string(&file)?;
+                    // the taxonomy named in documentInfo tells typed from explicit dimensions
+                    let v: serde_json::Value = serde_json::from_str(&text)?;
+                    let tax: Vec<String> = v["documentInfo"]["taxonomy"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                    let dts_loaded = (!tax.is_empty()).then(|| engine.load(&tax));
+                    let xml = crossfoot_oim::from_xbrl_json(&text, dts_loaded.as_ref().map(|l| &l.dts)).map_err(|e| anyhow::anyhow!("[{}] {}", e.code, e.message))?;
+                    write(xml, &out)?;
+                }
+                "json" | "csv" => {
+                    let loaded = engine.load(&[path_or_uri(&file)]);
+                    let inst = loaded.instances.first().ok_or_else(|| anyhow::anyhow!("no instance in {}", file))?;
+                    if to == "json" {
+                        let j = crossfoot_oim::to_xbrl_json(&loaded.dts, inst).map_err(|e| anyhow::anyhow!("[{}] {}", e.code, e.message))?;
+                        write(j, &out)?;
+                    } else {
+                        let dir = out.clone().unwrap_or_else(|| PathBuf::from("."));
+                        std::fs::create_dir_all(&dir)?;
+                        for (name, bytes) in crossfoot_oim::to_xbrl_csv(&loaded.dts, inst).map_err(|e| anyhow::anyhow!("[{}] {}", e.code, e.message))? {
+                            std::fs::write(dir.join(&name), bytes)?;
+                            eprintln!("wrote {}", dir.join(&name).display());
+                        }
+                    }
+                }
+                other => anyhow::bail!("unknown target format '{}': use json, csv or xml", other),
+            }
+        }
+        Cmd::Render { file, format, all, out } => {
+            refresh_revocations();
+            require(&entitlements()?, crossfoot_licence::Feature::Render)?;
+            let loaded = engine.load(&[path_or_uri(&file)]);
+            let inst = loaded.instances.first().ok_or_else(|| anyhow::anyhow!("no instance in {}", file))?;
+            let sts = if all {
+                crossfoot_render::statements_with(&loaded.dts, inst, &crossfoot_render::RenderOptions::full())
+            } else {
+                crossfoot_render::statements(&loaded.dts, inst)
+            };
+            let text = if format == "json" {
+                crossfoot_render::to_json(&sts)
+            } else {
+                let name = std::path::Path::new(&file).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                crossfoot_render::to_html_titled(&sts, "Financial statements", &name)
+            };
+            match out {
+                Some(p) => std::fs::write(&p, text)?,
+                None => println!("{}", text),
+            }
+            eprintln!("{} statement(s)", sts.len());
         }
         Cmd::Facts { files } => {
             let entries: Vec<String> = files.iter().map(|f| path_or_uri(f)).collect();

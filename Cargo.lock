@@ -278,6 +278,8 @@ dependencies = [
  "crossfoot",
  "crossfoot-core",
  "crossfoot-licence",
+ "crossfoot-oim",
+ "crossfoot-render",
  "crossfoot-table",
  "rayon",
  "serde_json",

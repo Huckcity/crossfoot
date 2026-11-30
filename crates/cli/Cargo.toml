@@ -14,6 +14,8 @@ serde_json.workspace = true
 anyhow.workspace = true
 crossfoot-licence = { path = "../licence" }
 crossfoot-table.workspace = true
+crossfoot-oim.workspace = true
+crossfoot-render.workspace = true
 rayon.workspace = true
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 
