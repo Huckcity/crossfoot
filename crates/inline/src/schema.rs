@@ -9,6 +9,7 @@
 use crossfoot_core::xml::{is_ncname, Node};
 use crossfoot_core::{ns, Diagnostic, Document, QName};
 
+pub(crate) const CVC_2_1: &str = "xbrl.core.xml.SchemaValidationError.cvc-complex-type_2_1";
 pub(crate) const CVC_2_2: &str = "xbrl.core.xml.SchemaValidationError.cvc-complex-type_2_2";
 pub(crate) const CVC_2_4_A: &str = "xbrl.core.xml.SchemaValidationError.cvc-complex-type_2_4_a";
 pub(crate) const CVC_2_4_B: &str = "xbrl.core.xml.SchemaValidationError.cvc-complex-type_2_4_b";
@@ -696,6 +697,18 @@ fn check_xhtml_element(n: Node<'_>, diags: &mut Vec<Diagnostic>) {
                 n,
             ));
         }
+    }
+    // XHTML 1.1 elements declared EMPTY: any content, even whitespace, is invalid
+    if matches!(
+        n.local(),
+        "br" | "hr" | "img" | "meta" | "link" | "input" | "col" | "area" | "base" | "param"
+    ) && n.first_child().is_some()
+    {
+        diags.push(err(
+            CVC_2_1,
+            format!("{} must be empty (its content type is empty)", name_of(n)),
+            n,
+        ));
     }
     match n.local() {
         "a" => {
