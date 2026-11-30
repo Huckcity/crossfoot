@@ -1121,13 +1121,13 @@ impl<'a> Renderer<'a> {
         }
         let tree = DimTree::new(self.dts, &dim, linkrole.as_deref());
         let with_self = axis.ends_with("-or-self");
-        let mk = |me: &Renderer, q: &QName, usable: bool| -> SNode {
-            let v = if me.defaults.get(&dim) == Some(q) { AVal::QName(q.clone()) } else { AVal::QName(q.clone()) };
-            let _ = me;
+        let dim_tag = self.model.nodes.get(&r).and_then(|d| d.tag_selector.clone());
+        let mk = |_me: &Renderer, q: &QName, usable: bool| -> SNode {
             SNode {
                 defn: Some(r),
                 is_abstract: !usable,
-                sets: vec![(None, vec![(Aspect::Dim(dim.clone()), v)])],
+                sets: vec![(None, vec![(Aspect::Dim(dim.clone()), AVal::QName(q.clone()))])],
+                tag_selectors: dim_tag.iter().cloned().collect(),
                 ..Default::default()
             }
         };

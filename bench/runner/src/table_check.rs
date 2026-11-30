@@ -37,6 +37,10 @@ pub fn check(
     };
     let Some(exp_uri) = expected else { return (diags, None) };
     let xml_out = crossfoot_table::to_layout_xml(&layouts);
+    if let Ok(dir) = std::env::var("CROSSFOOT_TABLE_DUMP") {
+        let name = exp_uri.rsplit('/').next().unwrap_or("out.xml");
+        let _ = std::fs::write(std::path::Path::new(&dir).join(name), &xml_out);
+    }
     let out_uri = "file:///crossfoot-layout-output.xml";
     let got = match xml::parse_str(out_uri, &xml_out) {
         Ok(d) => d,
