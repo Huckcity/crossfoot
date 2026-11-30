@@ -4,6 +4,8 @@
 //! Contract (frozen): `FormulaOptions`, `FormulaResult`, `AssertionResult`, `run`,
 //! `validate_linkbases`.
 
+#![allow(clippy::map_entry, clippy::type_complexity, clippy::too_many_arguments)]
+
 mod aspects;
 mod deps;
 mod eval;
@@ -45,7 +47,13 @@ pub struct FormulaResult {
 
 /// Does the DTS contain any formula linkbase resources?
 fn has_formula(dts: &Dts) -> bool {
-    dts.resources.iter().any(|r| model::is_formula_ns(&r.element.ns) && !matches!(&*r.element.ns, crossfoot_core::ns::GEN_LABEL | crossfoot_core::ns::GEN_REFERENCE))
+    dts.resources.iter().any(|r| {
+        model::is_formula_ns(&r.element.ns)
+            && !matches!(
+                &*r.element.ns,
+                crossfoot_core::ns::GEN_LABEL | crossfoot_core::ns::GEN_REFERENCE
+            )
+    })
 }
 
 /// Static validation of formula linkbases (`xbrlfe:*`, `xbrlve:*`, ...).
@@ -66,7 +74,10 @@ pub fn run(dts: &Dts, inst: &Instance, _opts: &FormulaOptions) -> FormulaResult 
     }
     let p = eval::Proc::new(dts, inst);
     p.run();
-    let mut res = FormulaResult { diags: p.diags.borrow().clone(), ..Default::default() };
+    let mut res = FormulaResult {
+        diags: p.diags.borrow().clone(),
+        ..Default::default()
+    };
     for (r, s, n, msgs) in p.results.borrow().iter() {
         let rr = dts.resource(*r);
         res.assertions.push(AssertionResult {
@@ -81,7 +92,13 @@ pub fn run(dts: &Dts, inst: &Instance, _opts: &FormulaOptions) -> FormulaResult 
         let c = p.consis.borrow();
         let (s, n, m) = c.get(ca).cloned().unwrap_or((0, 0, vec![]));
         let rr = dts.resource(*ca);
-        res.assertions.push(AssertionResult { assertion: rr.xlabel.to_string(), id: rr.id.as_ref().map(|s| s.to_string()), satisfied: s, not_satisfied: n, messages: m });
+        res.assertions.push(AssertionResult {
+            assertion: rr.xlabel.to_string(),
+            id: rr.id.as_ref().map(|s| s.to_string()),
+            satisfied: s,
+            not_satisfied: n,
+            messages: m,
+        });
     }
     let out = p.out.borrow();
     if !out.is_empty() {

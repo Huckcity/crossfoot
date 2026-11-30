@@ -15,7 +15,7 @@ use crossfoot_xpath::{XError, XResult};
 use crate::aspects::{Aspect, DV};
 use crate::eval::{err, EvalState, FnDef, Proc, Scope, VKind};
 use crate::model::*;
-use crate::xp::{self, XQ, XFF, XFI};
+use crate::xp::{self, XFF, XFI, XQ};
 
 const XBRLI: &str = crossfoot_core::ns::XBRLI;
 const XBRLDI: &str = crossfoot_core::ns::XBRLDI;
@@ -119,7 +119,12 @@ const XFI_FNS: &[(&str, &[usize])] = &[
     ("filter-member-DRS-selection", &[5]),
 ];
 
-const XFF_FNS: &[(&str, &[usize])] = &[("uncovered-aspect", &[1, 2]), ("has-fallback-value", &[1]), ("uncovered-non-dimensional-aspects", &[0]), ("uncovered-dimensional-aspects", &[0])];
+const XFF_FNS: &[(&str, &[usize])] = &[
+    ("uncovered-aspect", &[1, 2]),
+    ("has-fallback-value", &[1]),
+    ("uncovered-non-dimensional-aspects", &[0]),
+    ("uncovered-dimensional-aspects", &[0]),
+];
 
 pub fn registry(model: &Model, _dts: &Dts) -> (HashMap<(XQ, usize), usize>, Vec<FnDef>) {
     let mut map = HashMap::new();
@@ -154,14 +159,6 @@ fn node_arg(args: &[Seq], i: usize) -> XResult<NodeRef> {
     }
 }
 
-fn opt_node_arg(args: &[Seq], i: usize) -> XResult<Option<NodeRef>> {
-    match args.get(i).map(|s| s.as_slice()) {
-        Some([Item::Node(n)]) => Ok(Some(n.clone())),
-        Some([]) => Ok(None),
-        _ => Err(type_err("expected a node argument")),
-    }
-}
-
 fn qname_arg(args: &[Seq], i: usize) -> XResult<QName> {
     let a = atomize(args.get(i).map(|s| s.as_slice()).unwrap_or(&[]))?;
     match a.as_slice() {
@@ -176,11 +173,17 @@ fn str_arg(args: &[Seq], i: usize) -> XResult<String> {
 }
 
 fn child_el(n: &NodeRef, ns: &str, local: &str) -> Option<NodeRef> {
-    n.children().find(|c| c.kind() == NodeKind::Element && c.name().map(|q| q.is(ns, local)).unwrap_or(false))
+    n.children().find(|c| {
+        c.kind() == NodeKind::Element && c.name().map(|q| q.is(ns, local)).unwrap_or(false)
+    })
 }
 
 fn children_el(n: &NodeRef, ns: &str, local: &str) -> Vec<NodeRef> {
-    n.children().filter(|c| c.kind() == NodeKind::Element && c.name().map(|q| q.is(ns, local)).unwrap_or(false)).collect()
+    n.children()
+        .filter(|c| {
+            c.kind() == NodeKind::Element && c.name().map(|q| q.is(ns, local)).unwrap_or(false)
+        })
+        .collect()
 }
 
 fn is_el(n: &NodeRef, ns: &str, local: &str) -> bool {
@@ -196,7 +199,8 @@ fn one(n: Option<NodeRef>) -> XResult<Seq> {
 }
 
 pub fn datetime_item(text: &str, end: bool) -> XResult<Item> {
-    let dt = XDateTime::parse(text, end).ok_or_else(|| XError::new("FORG0001", format!("bad date {}", text)))?;
+    let dt = XDateTime::parse(text, end)
+        .ok_or_else(|| XError::new("FORG0001", format!("bad date {}", text)))?;
     let s = dt.canonical();
     Ok(Item::Atomic(cast_from_string(&s, AT::DateTime, None)?))
 }
@@ -211,12 +215,17 @@ impl<'a> Proc<'a> {
 
     fn fact_arg(&self, args: &[Seq], i: usize) -> XResult<usize> {
         let n = node_arg(args, i)?;
-        self.node_fact(&n).ok_or_else(|| type_err("expected a fact"))
+        self.node_fact(&n)
+            .ok_or_else(|| type_err("expected a fact"))
     }
 
     fn ctx_el_of_fact(&self, n: &NodeRef) -> XResult<NodeRef> {
-        let f = self.node_fact(n).ok_or_else(|| type_err("expected an item"))?;
-        let ci = self.facts[f].ctx.ok_or_else(|| type_err("expected an item"))?;
+        let f = self
+            .node_fact(n)
+            .ok_or_else(|| type_err("expected an item"))?;
+        let ci = self.facts[f]
+            .ctx
+            .ok_or_else(|| type_err("expected an item"))?;
         let x = self.ctx_x[ci];
         if x == xp::NONE {
             return Err(type_err("no context"));
@@ -229,14 +238,22 @@ impl<'a> Proc<'a> {
             "context" => one(Some(self.ctx_el_of_fact(&node_arg(a, 0)?)?)),
             "unit" => {
                 let f = self.fact_arg(a, 0)?;
-                one(self.facts[f].unit.map(|u| self.unit_x[u]).filter(|x| *x != xp::NONE).map(|x| self.tree.node(x)))
+                one(self.facts[f]
+                    .unit
+                    .map(|u| self.unit_x[u])
+                    .filter(|x| *x != xp::NONE)
+                    .map(|x| self.tree.node(x)))
             }
             "unit-numerator" | "unit-denominator" => {
                 let u = node_arg(a, 0)?;
                 let div = child_el(&u, XBRLI, "divide");
                 let ms = match (&div, name) {
-                    (Some(d), "unit-numerator") => child_el(d, XBRLI, "unitNumerator").map(|x| children_el(&x, XBRLI, "measure")).unwrap_or_default(),
-                    (Some(d), _) => child_el(d, XBRLI, "unitDenominator").map(|x| children_el(&x, XBRLI, "measure")).unwrap_or_default(),
+                    (Some(d), "unit-numerator") => child_el(d, XBRLI, "unitNumerator")
+                        .map(|x| children_el(&x, XBRLI, "measure"))
+                        .unwrap_or_default(),
+                    (Some(d), _) => child_el(d, XBRLI, "unitDenominator")
+                        .map(|x| children_el(&x, XBRLI, "measure"))
+                        .unwrap_or_default(),
                     (None, "unit-numerator") => children_el(&u, XBRLI, "measure"),
                     (None, _) => vec![],
                 };
@@ -244,16 +261,26 @@ impl<'a> Proc<'a> {
             }
             "measure-name" => {
                 let m = node_arg(a, 0)?;
-                Ok(vec![Item::Atomic(crossfoot_xpath::xdm::compare::node_typed_value(&m))].into_iter().map(|i| match i {
+                Ok(vec![Item::Atomic(
+                    crossfoot_xpath::xdm::compare::node_typed_value(&m),
+                )]
+                .into_iter()
+                .map(|i| match i {
                     Item::Atomic(Atomic::Untyped(s)) => Item::Atomic(qname_from(&m, &s)),
                     x => x,
-                }).collect())
+                })
+                .collect())
             }
-            "period" => one(child_el(&self.ctx_el_of_fact(&node_arg(a, 0)?)?, XBRLI, "period")),
+            "period" => one(child_el(
+                &self.ctx_el_of_fact(&node_arg(a, 0)?)?,
+                XBRLI,
+                "period",
+            )),
             "context-period" => one(child_el(&node_arg(a, 0)?, XBRLI, "period")),
             "is-start-end-period" | "is-duration-period" => {
                 let p = node_arg(a, 0)?;
-                b(child_el(&p, XBRLI, "startDate").is_some() || (name == "is-duration-period" && child_el(&p, XBRLI, "forever").is_some()))
+                b(child_el(&p, XBRLI, "startDate").is_some()
+                    || (name == "is-duration-period" && child_el(&p, XBRLI, "forever").is_some()))
             }
             "is-forever-period" => b(child_el(&node_arg(a, 0)?, XBRLI, "forever").is_some()),
             "is-instant-period" => b(child_el(&node_arg(a, 0)?, XBRLI, "instant").is_some()),
@@ -262,52 +289,97 @@ impl<'a> Proc<'a> {
                 if !is_el(&p, XBRLI, "period") {
                     return Err(type_err("expected xbrli:period"));
                 }
-                let c = match name {
-                    "period-start" => child_el(&p, XBRLI, "startDate").or_else(|| child_el(&p, XBRLI, "instant")),
-                    "period-end" => child_el(&p, XBRLI, "endDate").or_else(|| child_el(&p, XBRLI, "instant")),
-                    _ => child_el(&p, XBRLI, "instant"),
-                };
+                let c =
+                    match name {
+                        "period-start" => child_el(&p, XBRLI, "startDate")
+                            .or_else(|| child_el(&p, XBRLI, "instant")),
+                        "period-end" => child_el(&p, XBRLI, "endDate")
+                            .or_else(|| child_el(&p, XBRLI, "instant")),
+                        _ => child_el(&p, XBRLI, "instant"),
+                    };
                 match c {
                     Some(c) => {
                         let end = c.local_name().as_ref() != "startDate";
                         Ok(vec![datetime_item(&c.string_value(), end)?])
                     }
-                    None if name == "period-instant" => Err(err("xfie:PeriodIsNotInstant", "period is not instant")),
+                    None if name == "period-instant" => {
+                        Err(err("xfie:PeriodIsNotInstant", "period is not instant"))
+                    }
                     None => Err(err("xfie:PeriodIsForever", "period is forever")),
                 }
             }
-            "entity" => one(child_el(&self.ctx_el_of_fact(&node_arg(a, 0)?)?, XBRLI, "entity")),
+            "entity" => one(child_el(
+                &self.ctx_el_of_fact(&node_arg(a, 0)?)?,
+                XBRLI,
+                "entity",
+            )),
             "context-entity" => one(child_el(&node_arg(a, 0)?, XBRLI, "entity")),
-            "identifier" => one(child_el(&self.ctx_el_of_fact(&node_arg(a, 0)?)?, XBRLI, "entity").and_then(|e| child_el(&e, XBRLI, "identifier"))),
-            "context-identifier" => one(child_el(&node_arg(a, 0)?, XBRLI, "entity").and_then(|e| child_el(&e, XBRLI, "identifier"))),
+            "identifier" => one(
+                child_el(&self.ctx_el_of_fact(&node_arg(a, 0)?)?, XBRLI, "entity")
+                    .and_then(|e| child_el(&e, XBRLI, "identifier")),
+            ),
+            "context-identifier" => one(child_el(&node_arg(a, 0)?, XBRLI, "entity")
+                .and_then(|e| child_el(&e, XBRLI, "identifier"))),
             "entity-identifier" => one(child_el(&node_arg(a, 0)?, XBRLI, "identifier")),
             "identifier-value" => {
                 let i = node_arg(a, 0)?;
-                Ok(vec![Item::Atomic(Atomic::String(Rc::from(i.string_value().trim()), AT::Token))])
+                Ok(vec![Item::Atomic(Atomic::String(
+                    Rc::from(i.string_value().trim()),
+                    AT::Token,
+                ))])
             }
             "identifier-scheme" => {
                 let i = node_arg(a, 0)?;
-                Ok(vec![Item::Atomic(Atomic::AnyURI(i.attr_value("scheme").unwrap_or_else(|| Rc::from(""))))])
+                Ok(vec![Item::Atomic(Atomic::AnyURI(
+                    i.attr_value("scheme").unwrap_or_else(|| Rc::from("")),
+                ))])
             }
             "fact-identifier-value" | "fact-identifier-scheme" => {
                 let c = self.ctx_el_of_fact(&node_arg(a, 0)?)?;
-                let i = child_el(&c, XBRLI, "entity").and_then(|e| child_el(&e, XBRLI, "identifier")).ok_or_else(|| type_err("no identifier"))?;
+                let i = child_el(&c, XBRLI, "entity")
+                    .and_then(|e| child_el(&e, XBRLI, "identifier"))
+                    .ok_or_else(|| type_err("no identifier"))?;
                 if name == "fact-identifier-value" {
-                    Ok(vec![Item::Atomic(Atomic::String(Rc::from(i.string_value().trim()), AT::Token))])
+                    Ok(vec![Item::Atomic(Atomic::String(
+                        Rc::from(i.string_value().trim()),
+                        AT::Token,
+                    ))])
                 } else {
-                    Ok(vec![Item::Atomic(Atomic::AnyURI(i.attr_value("scheme").unwrap_or_else(|| Rc::from(""))))])
+                    Ok(vec![Item::Atomic(Atomic::AnyURI(
+                        i.attr_value("scheme").unwrap_or_else(|| Rc::from("")),
+                    ))])
                 }
             }
-            "segment" => one(child_el(&self.ctx_el_of_fact(&node_arg(a, 0)?)?, XBRLI, "entity").and_then(|e| child_el(&e, XBRLI, "segment"))),
+            "segment" => one(
+                child_el(&self.ctx_el_of_fact(&node_arg(a, 0)?)?, XBRLI, "entity")
+                    .and_then(|e| child_el(&e, XBRLI, "segment")),
+            ),
             "entity-segment" => one(child_el(&node_arg(a, 0)?, XBRLI, "segment")),
-            "context-segment" => one(child_el(&node_arg(a, 0)?, XBRLI, "entity").and_then(|e| child_el(&e, XBRLI, "segment"))),
-            "scenario" => one(child_el(&self.ctx_el_of_fact(&node_arg(a, 0)?)?, XBRLI, "scenario")),
+            "context-segment" => one(child_el(&node_arg(a, 0)?, XBRLI, "entity")
+                .and_then(|e| child_el(&e, XBRLI, "segment"))),
+            "scenario" => one(child_el(
+                &self.ctx_el_of_fact(&node_arg(a, 0)?)?,
+                XBRLI,
+                "scenario",
+            )),
             "context-scenario" => one(child_el(&node_arg(a, 0)?, XBRLI, "scenario")),
             "fact-segment-remainder" | "fact-scenario-remainder" => {
                 let c = self.ctx_el_of_fact(&node_arg(a, 0)?)?;
-                let cont = if name == "fact-segment-remainder" { child_el(&c, XBRLI, "entity").and_then(|e| child_el(&e, XBRLI, "segment")) } else { child_el(&c, XBRLI, "scenario") };
+                let cont = if name == "fact-segment-remainder" {
+                    child_el(&c, XBRLI, "entity").and_then(|e| child_el(&e, XBRLI, "segment"))
+                } else {
+                    child_el(&c, XBRLI, "scenario")
+                };
                 Ok(cont
-                    .map(|s| s.children().filter(|x| x.kind() == NodeKind::Element && x.name().map(|q| q.ns_str() != XBRLDI).unwrap_or(false)).map(Item::Node).collect())
+                    .map(|s| {
+                        s.children()
+                            .filter(|x| {
+                                x.kind() == NodeKind::Element
+                                    && x.name().map(|q| q.ns_str() != XBRLDI).unwrap_or(false)
+                            })
+                            .map(Item::Node)
+                            .collect()
+                    })
                     .unwrap_or_default())
             }
             "fact-has-explicit-dimension" | "fact-has-typed-dimension" => {
@@ -315,7 +387,9 @@ impl<'a> Proc<'a> {
                 let d = qname_arg(a, 1)?;
                 let v = self.dim_value(f, &d);
                 b(match v {
-                    Some(DV::Explicit(..)) | Some(DV::Default(_)) => name == "fact-has-explicit-dimension",
+                    Some(DV::Explicit(..)) | Some(DV::Default(_)) => {
+                        name == "fact-has-explicit-dimension"
+                    }
                     Some(DV::Typed(..)) => name == "fact-has-typed-dimension",
                     None => false,
                 })
@@ -330,7 +404,9 @@ impl<'a> Proc<'a> {
                 let f = self.fact_arg(a, 0)?;
                 let d = qname_arg(a, 1)?;
                 Ok(match self.dim_value(f, &d) {
-                    Some(DV::Explicit(m, _)) | Some(DV::Default(m)) => vec![Item::Atomic(Atomic::QName(xp::xq(&m)))],
+                    Some(DV::Explicit(m, _)) | Some(DV::Default(m)) => {
+                        vec![Item::Atomic(Atomic::QName(xp::xq(&m)))]
+                    }
                     _ => vec![],
                 })
             }
@@ -341,7 +417,11 @@ impl<'a> Proc<'a> {
                     Some(DV::Typed(_, fr, _)) => {
                         let x = self.map[fr.node.0 as usize];
                         let tm = self.tree.node(x);
-                        tm.children().filter(|c| c.kind() == NodeKind::Element).take(1).map(Item::Node).collect()
+                        tm.children()
+                            .filter(|c| c.kind() == NodeKind::Element)
+                            .take(1)
+                            .map(Item::Node)
+                            .collect()
                     }
                     _ => vec![],
                 })
@@ -351,7 +431,13 @@ impl<'a> Proc<'a> {
                 let mut out = Vec::new();
                 for d in self.dim_aspects(f) {
                     match (self.dim_value(f, &d), name) {
-                        (Some(DV::Explicit(..)) | Some(DV::Default(_)), "fact-explicit-dimensions") | (Some(DV::Typed(..)), "fact-typed-dimensions") => out.push(Item::Atomic(Atomic::QName(xp::xq(&d)))),
+                        (
+                            Some(DV::Explicit(..)) | Some(DV::Default(_)),
+                            "fact-explicit-dimensions",
+                        )
+                        | (Some(DV::Typed(..)), "fact-typed-dimensions") => {
+                            out.push(Item::Atomic(Atomic::QName(xp::xq(&d))))
+                        }
                         _ => {}
                     }
                 }
@@ -369,7 +455,13 @@ impl<'a> Proc<'a> {
                 let v = if name == "precision" {
                     match fact.precision {
                         Some(p) => Some(p),
-                        None => self.inferred_precision(f).map(|p| if p.is_infinite() { crossfoot_core::Decimals::Inf } else { crossfoot_core::Decimals::N(p as i32) }),
+                        None => self.inferred_precision(f).map(|p| {
+                            if p.is_infinite() {
+                                crossfoot_core::Decimals::Inf
+                            } else {
+                                crossfoot_core::Decimals::N(p as i32)
+                            }
+                        }),
                     }
                 } else {
                     match fact.decimals {
@@ -377,11 +469,19 @@ impl<'a> Proc<'a> {
                         None => fact.precision.map(|p| match p {
                             crossfoot_core::Decimals::Inf => crossfoot_core::Decimals::Inf,
                             crossfoot_core::Decimals::N(p) => {
-                                let v: f64 = fact.value.as_deref().unwrap_or("0").trim().parse().unwrap_or(0.0);
+                                let v: f64 = fact
+                                    .value
+                                    .as_deref()
+                                    .unwrap_or("0")
+                                    .trim()
+                                    .parse()
+                                    .unwrap_or(0.0);
                                 if v == 0.0 {
                                     crossfoot_core::Decimals::N(0)
                                 } else {
-                                    crossfoot_core::Decimals::N(p - (v.abs().log10().floor() as i32 + 1))
+                                    crossfoot_core::Decimals::N(
+                                        p - (v.abs().log10().floor() as i32 + 1),
+                                    )
                                 }
                             }
                         }),
@@ -395,7 +495,12 @@ impl<'a> Proc<'a> {
             }
             "is-numeric" | "is-non-numeric" | "is-fraction" => {
                 let q = qname_arg(a, 0)?;
-                let c = self.dts.concept(&q).ok_or_else(|| err("xfie:invalidConceptQName", format!("{} is not a concept", q.clark())))?;
+                let c = self.dts.concept(&q).ok_or_else(|| {
+                    err(
+                        "xfie:invalidConceptQName",
+                        format!("{} is not a concept", q.clark()),
+                    )
+                })?;
                 b(match name {
                     "is-numeric" => c.is_numeric,
                     "is-non-numeric" => !c.is_numeric,
@@ -404,7 +509,12 @@ impl<'a> Proc<'a> {
             }
             "concept-balance" => {
                 let q = qname_arg(a, 0)?;
-                let c = self.dts.concept(&q).ok_or_else(|| err("xfie:invalidConceptQName", format!("{} is not a concept", q.clark())))?;
+                let c = self.dts.concept(&q).ok_or_else(|| {
+                    err(
+                        "xfie:invalidConceptQName",
+                        format!("{} is not a concept", q.clark()),
+                    )
+                })?;
                 Ok(match c.balance {
                     Some(crossfoot_core::Balance::Debit) => vec![Item::str("debit")],
                     Some(crossfoot_core::Balance::Credit) => vec![Item::str("credit")],
@@ -413,7 +523,12 @@ impl<'a> Proc<'a> {
             }
             "concept-period-type" => {
                 let q = qname_arg(a, 0)?;
-                let c = self.dts.concept(&q).ok_or_else(|| err("xfie:invalidConceptQName", format!("{} is not a concept", q.clark())))?;
+                let c = self.dts.concept(&q).ok_or_else(|| {
+                    err(
+                        "xfie:invalidConceptQName",
+                        format!("{} is not a concept", q.clark()),
+                    )
+                })?;
                 Ok(match c.period_type {
                     Some(crossfoot_core::PeriodType::Instant) => vec![Item::str("instant")],
                     Some(crossfoot_core::PeriodType::Duration) => vec![Item::str("duration")],
@@ -423,23 +538,57 @@ impl<'a> Proc<'a> {
             "concept-custom-attribute" => {
                 let q = qname_arg(a, 0)?;
                 let at = qname_arg(a, 1)?;
-                let c = self.dts.concept(&q).ok_or_else(|| err("xfie:invalidConceptQName", format!("{} is not a concept", q.clark())))?;
-                Ok(c.attrs.iter().find(|(n, _)| *n == at).map(|(_, v)| Item::Atomic(Atomic::Untyped(Rc::from(&**v)))).into_iter().collect())
+                let c = self.dts.concept(&q).ok_or_else(|| {
+                    err(
+                        "xfie:invalidConceptQName",
+                        format!("{} is not a concept", q.clark()),
+                    )
+                })?;
+                Ok(c.attrs
+                    .iter()
+                    .find(|(n, _)| *n == at)
+                    .map(|(_, v)| Item::Atomic(Atomic::Untyped(Rc::from(&**v))))
+                    .into_iter()
+                    .collect())
             }
             "concept-data-type" => {
                 let q = qname_arg(a, 0)?;
-                let c = self.dts.concept(&q).ok_or_else(|| err("xfie:invalidConceptQName", format!("{} is not a concept", q.clark())))?;
-                Ok(c.type_name.as_ref().map(|t| Item::Atomic(Atomic::QName(xp::xq(t)))).into_iter().collect())
+                let c = self.dts.concept(&q).ok_or_else(|| {
+                    err(
+                        "xfie:invalidConceptQName",
+                        format!("{} is not a concept", q.clark()),
+                    )
+                })?;
+                Ok(c.type_name
+                    .as_ref()
+                    .map(|t| Item::Atomic(Atomic::QName(xp::xq(t))))
+                    .into_iter()
+                    .collect())
             }
             "concept-data-type-derived-from" => {
                 let q = qname_arg(a, 0)?;
                 let t = qname_arg(a, 1)?;
-                let c = self.dts.concept(&q).ok_or_else(|| err("xfie:invalidConceptQName", format!("{} is not a concept", q.clark())))?;
-                b(c.type_name.as_ref().map(|ct| self.dts.schemas.derives_from(ct, &t)).unwrap_or(false))
+                let c = self.dts.concept(&q).ok_or_else(|| {
+                    err(
+                        "xfie:invalidConceptQName",
+                        format!("{} is not a concept", q.clark()),
+                    )
+                })?;
+                b(c.type_name
+                    .as_ref()
+                    .map(|ct| self.dts.schemas.derives_from(ct, &t))
+                    .unwrap_or(false))
             }
             "concept-substitutions" => {
                 let q = qname_arg(a, 0)?;
-                Ok(self.dts.schemas.substitution_chain(&q).into_iter().skip(1).map(|s| Item::Atomic(Atomic::QName(xp::xq(&s)))).collect())
+                Ok(self
+                    .dts
+                    .schemas
+                    .substitution_chain(&q)
+                    .into_iter()
+                    .skip(1)
+                    .map(|s| Item::Atomic(Atomic::QName(xp::xq(&s))))
+                    .collect())
             }
             "concept-label" => {
                 let q = qname_arg(a, 0)?;
@@ -449,12 +598,19 @@ impl<'a> Proc<'a> {
                 let _ = link_role;
                 Ok(self
                     .dts
-                    .label(&q, if role.is_empty() { None } else { Some(&role) }, if lang.is_empty() { None } else { Some(&lang) })
-                    .map(|s| Item::string(s))
+                    .label(
+                        &q,
+                        if role.is_empty() { None } else { Some(&role) },
+                        if lang.is_empty() { None } else { Some(&lang) },
+                    )
+                    .map(Item::string)
                     .into_iter()
                     .collect())
             }
-            "facts-in-instance" | "items-in-instance" | "tuples-in-instance" | "non-nil-facts-in-instance" => {
+            "facts-in-instance"
+            | "items-in-instance"
+            | "tuples-in-instance"
+            | "non-nil-facts-in-instance" => {
                 let _ = node_arg(a, 0)?;
                 let root = self.root_item();
                 let rx = match &root {
@@ -476,40 +632,67 @@ impl<'a> Proc<'a> {
             }
             "items-in-tuple" | "tuples-in-tuple" => {
                 let t = node_arg(a, 0)?;
-                Ok(self.facts.iter().filter(|f| f.parent_x == t.idx && f.tuple == (name == "tuples-in-tuple")).map(|f| Item::Node(self.tree.node(f.x))).collect())
+                Ok(self
+                    .facts
+                    .iter()
+                    .filter(|f| f.parent_x == t.idx && f.tuple == (name == "tuples-in-tuple"))
+                    .map(|f| Item::Node(self.tree.node(f.x)))
+                    .collect())
             }
             "identical-nodes" | "identical-node-set" => {
                 let x = &a[0];
                 let y = &a[1];
-                b(x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| matches!((p, q), (Item::Node(p), Item::Node(q)) if p == q)))
+                b(x.len() == y.len()
+                    && x.iter()
+                        .zip(y.iter())
+                        .all(|(p, q)| matches!((p, q), (Item::Node(p), Item::Node(q)) if p == q)))
             }
             "s-equal" | "s-equal2" | "x-equal" | "nodes-correspond" => {
                 let x = &a[0];
                 let y = &a[1];
-                b(x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| match (p, q) {
-                    (Item::Node(p), Item::Node(q)) => node_s_equal(p, q),
-                    _ => false,
-                }))
+                b(x.len() == y.len()
+                    && x.iter().zip(y.iter()).all(|(p, q)| match (p, q) {
+                        (Item::Node(p), Item::Node(q)) => node_s_equal(p, q),
+                        _ => false,
+                    }))
             }
-            "u-equal" | "v-equal" | "c-equal" | "p-equal" | "cu-equal" | "pc-equal" | "pcu-equal" | "duplicate-item" | "duplicate-tuple" => {
+            "u-equal" | "v-equal" | "c-equal" | "p-equal" | "cu-equal" | "pc-equal"
+            | "pcu-equal" | "duplicate-item" | "duplicate-tuple" => {
                 let x = &a[0];
                 let y = &a[1];
                 if x.len() != y.len() {
                     return b(false);
                 }
                 for (p, q) in x.iter().zip(y.iter()) {
-                    let (Item::Node(p), Item::Node(q)) = (p, q) else { return b(false) };
-                    let (Some(f1), Some(f2)) = (self.node_fact(p), self.node_fact(q)) else { return b(false) };
+                    let (Item::Node(p), Item::Node(q)) = (p, q) else {
+                        return b(false);
+                    };
+                    let (Some(f1), Some(f2)) = (self.node_fact(p), self.node_fact(q)) else {
+                        return b(false);
+                    };
                     let ok = match name {
                         "u-equal" => self.aspect_match(Some(f1), f2, &Aspect::Unit),
                         "c-equal" => self.context_equal(f1, f2),
                         "p-equal" => self.facts[f1].parent_x == self.facts[f2].parent_x,
-                        "cu-equal" => self.context_equal(f1, f2) && self.aspect_match(Some(f1), f2, &Aspect::Unit),
-                        "pc-equal" => self.facts[f1].parent_x == self.facts[f2].parent_x && self.context_equal(f1, f2),
-                        "pcu-equal" => self.facts[f1].parent_x == self.facts[f2].parent_x && self.context_equal(f1, f2) && self.aspect_match(Some(f1), f2, &Aspect::Unit),
+                        "cu-equal" => {
+                            self.context_equal(f1, f2)
+                                && self.aspect_match(Some(f1), f2, &Aspect::Unit)
+                        }
+                        "pc-equal" => {
+                            self.facts[f1].parent_x == self.facts[f2].parent_x
+                                && self.context_equal(f1, f2)
+                        }
+                        "pcu-equal" => {
+                            self.facts[f1].parent_x == self.facts[f2].parent_x
+                                && self.context_equal(f1, f2)
+                                && self.aspect_match(Some(f1), f2, &Aspect::Unit)
+                        }
                         "v-equal" => self.value_equal(f1, f2),
                         _ => {
-                            self.facts[f1].concept == self.facts[f2].concept && self.facts[f1].parent_x == self.facts[f2].parent_x && self.context_equal(f1, f2) && self.aspect_match(Some(f1), f2, &Aspect::Unit)
+                            self.facts[f1].concept == self.facts[f2].concept
+                                && self.facts[f1].parent_x == self.facts[f2].parent_x
+                                && self.context_equal(f1, f2)
+                                && self.aspect_match(Some(f1), f2, &Aspect::Unit)
                         }
                     };
                     if !ok {
@@ -532,7 +715,9 @@ impl<'a> Proc<'a> {
                     if x == xp::NONE {
                         continue;
                     }
-                    if let Some(i) = child_el(&self.tree.node(x), XBRLI, "entity").and_then(|e| child_el(&e, XBRLI, "identifier")) {
+                    if let Some(i) = child_el(&self.tree.node(x), XBRLI, "entity")
+                        .and_then(|e| child_el(&e, XBRLI, "identifier"))
+                    {
                         ids.push(i);
                     }
                 }
@@ -542,7 +727,15 @@ impl<'a> Proc<'a> {
                     _ => b(keys.len() == 1),
                 }
             }
-            "any-start-date" | "unique-start-dates" | "single-unique-start-date" | "any-end-date" | "unique-end-dates" | "single-unique-end-date" | "any-instant-date" | "unique-instant-dates" | "single-unique-instant-date" => {
+            "any-start-date"
+            | "unique-start-dates"
+            | "single-unique-start-date"
+            | "any-end-date"
+            | "unique-end-dates"
+            | "single-unique-end-date"
+            | "any-instant-date"
+            | "unique-instant-dates"
+            | "single-unique-instant-date" => {
                 let mut vals: Vec<XDateTime> = Vec::new();
                 for c in self.inst.contexts.values() {
                     let v = match (&c.period, name.contains("start"), name.contains("end")) {
@@ -557,7 +750,10 @@ impl<'a> Proc<'a> {
                         }
                     }
                 }
-                let items: XResult<Vec<Item>> = vals.iter().map(|v| datetime_item(&v.canonical(), false)).collect();
+                let items: XResult<Vec<Item>> = vals
+                    .iter()
+                    .map(|v| datetime_item(&v.canonical(), false))
+                    .collect();
                 let items = items?;
                 if name.starts_with("any") {
                     Ok(items.into_iter().take(1).collect())
@@ -569,17 +765,34 @@ impl<'a> Proc<'a> {
             }
             "linkbase-link-roles" => {
                 let arcrole = str_arg(a, 0)?;
-                Ok(self.dts.link_roles(&arcrole).into_iter().map(|r| Item::Atomic(Atomic::AnyURI(Rc::from(&*r)))).collect())
+                Ok(self
+                    .dts
+                    .link_roles(&arcrole)
+                    .into_iter()
+                    .map(|r| Item::Atomic(Atomic::AnyURI(Rc::from(&*r))))
+                    .collect())
             }
             "role-definition" => {
                 let r = str_arg(a, 0)?;
-                Ok(self.dts.role_types.get(r.as_str()).and_then(|v| v.first()).and_then(|rt| rt.definition.clone()).map(Item::string).into_iter().collect())
+                Ok(self
+                    .dts
+                    .role_types
+                    .get(r.as_str())
+                    .and_then(|v| v.first())
+                    .and_then(|rt| rt.definition.clone())
+                    .map(Item::string)
+                    .into_iter()
+                    .collect())
             }
             "concept-relationships" => self.concept_relationships(a),
             "relationship-from-concept" | "relationship-to-concept" => {
                 let r = self.rel_arg(a, 0)?;
                 let rel = self.dts.rel(r);
-                let ep = if name == "relationship-from-concept" { &rel.from } else { &rel.to };
+                let ep = if name == "relationship-from-concept" {
+                    &rel.from
+                } else {
+                    &rel.to
+                };
                 Ok(match ep {
                     Endpoint::Concept(q) => vec![Item::Atomic(Atomic::QName(xp::xq(q)))],
                     _ => vec![],
@@ -589,13 +802,22 @@ impl<'a> Proc<'a> {
                 let r = self.rel_arg(a, 0)?;
                 let q = qname_arg(a, 1)?;
                 let arc = self.dts.arc_node(r);
-                let el = if name == "relationship-attribute" { Some(arc) } else { arc.parent_element() };
+                let el = if name == "relationship-attribute" {
+                    Some(arc)
+                } else {
+                    arc.parent_element()
+                };
                 Ok(el
                     .and_then(|e| e.attr(&q.ns, &q.local))
-                    .map(|v| match (q.ns.is_empty() && matches!(&*q.local, "weight" | "order" | "priority"), crossfoot_xpath::xdm::decimal::Decimal::parse(v.trim())) {
-                        (true, Some(d)) if &*q.local == "priority" => Item::int(d.to_i128()),
-                        (true, Some(d)) => Item::decimal(d),
-                        _ => Item::Atomic(Atomic::Untyped(Rc::from(v))),
+                    .map(|v| {
+                        match (
+                            q.ns.is_empty() && matches!(&*q.local, "weight" | "order" | "priority"),
+                            crossfoot_xpath::xdm::decimal::Decimal::parse(v.trim()),
+                        ) {
+                            (true, Some(d)) if &*q.local == "priority" => Item::int(d.to_i128()),
+                            (true, Some(d)) => Item::decimal(d),
+                            _ => Item::Atomic(Atomic::Untyped(Rc::from(v))),
+                        }
                     })
                     .into_iter()
                     .collect())
@@ -603,21 +825,33 @@ impl<'a> Proc<'a> {
             "relationship-name" | "relationship-link-name" => {
                 let r = self.rel_arg(a, 0)?;
                 let rel = self.dts.rel(r);
-                let q = if name == "relationship-name" { &rel.arc_name } else { &rel.link_name };
+                let q = if name == "relationship-name" {
+                    &rel.arc_name
+                } else {
+                    &rel.link_name
+                };
                 Ok(vec![Item::Atomic(Atomic::QName(xp::xq(q)))])
             }
             "distinct-nonAbstract-parent-concepts" => {
                 let lr = str_arg(a, 0)?;
                 let ar = str_arg(a, 1)?;
                 let mut out: Vec<QName> = Vec::new();
-                for (_, r) in self.dts.relationships(&ar, if lr.is_empty() { None } else { Some(&lr) }) {
+                for (_, r) in self
+                    .dts
+                    .relationships(&ar, if lr.is_empty() { None } else { Some(&lr) })
+                {
                     if let Endpoint::Concept(q) = &r.from {
-                        if self.dts.concept(q).map(|c| !c.is_abstract).unwrap_or(false) && !out.contains(q) {
+                        if self.dts.concept(q).map(|c| !c.is_abstract).unwrap_or(false)
+                            && !out.contains(q)
+                        {
                             out.push(q.clone());
                         }
                     }
                 }
-                Ok(out.iter().map(|q| Item::Atomic(Atomic::QName(xp::xq(q)))).collect())
+                Ok(out
+                    .iter()
+                    .map(|q| Item::Atomic(Atomic::QName(xp::xq(q))))
+                    .collect())
             }
             "filter-member-network-selection" | "filter-member-DRS-selection" => {
                 let dim = qname_arg(a, 0)?;
@@ -637,7 +871,10 @@ impl<'a> Proc<'a> {
                     if !seen.insert(c.clone()) {
                         continue;
                     }
-                    for (_, r) in self.dts.from_rels(&Endpoint::Concept(c.clone()), &ar, Some(&lr)) {
+                    for (_, r) in self
+                        .dts
+                        .from_rels(&Endpoint::Concept(c.clone()), &ar, Some(&lr))
+                    {
                         if let Endpoint::Concept(t) = &r.to {
                             if !out.contains(t) {
                                 out.push(t.clone());
@@ -648,19 +885,28 @@ impl<'a> Proc<'a> {
                         }
                     }
                 }
-                Ok(out.iter().map(|q| Item::Atomic(Atomic::QName(xp::xq(q)))).collect())
+                Ok(out
+                    .iter()
+                    .map(|q| Item::Atomic(Atomic::QName(xp::xq(q))))
+                    .collect())
             }
             // formula functions
             "uncovered-aspect" => self.xff_uncovered_aspect(a),
             "has-fallback-value" => {
                 let q = qname_arg(a, 0)?;
                 let st = self.cur_state();
-                b(st.map(|s| s.bindings.iter().any(|b| b.name == q && b.kind == VKind::Fact && b.fallback)).unwrap_or(false))
+                b(st.map(|s| {
+                    s.bindings
+                        .iter()
+                        .any(|b| b.name == q && b.kind == VKind::Fact && b.fallback)
+                })
+                .unwrap_or(false))
             }
             "uncovered-non-dimensional-aspects" | "uncovered-dimensional-aspects" => {
                 let mut out: Vec<Item> = Vec::new();
                 if let Some(st) = self.cur_state() {
-                    let mut set: std::collections::BTreeSet<Aspect> = std::collections::BTreeSet::new();
+                    let mut set: std::collections::BTreeSet<Aspect> =
+                        std::collections::BTreeSet::new();
                     for bnd in &st.bindings {
                         if bnd.kind == VKind::Fact && !bnd.fallback {
                             for asp in bnd.defined.difference(&bnd.covered) {
@@ -670,21 +916,30 @@ impl<'a> Proc<'a> {
                     }
                     for asp in set {
                         match (&asp, name) {
-                            (Aspect::Dim(d), "uncovered-dimensional-aspects") => out.push(Item::Atomic(Atomic::QName(xp::xq(d)))),
+                            (Aspect::Dim(d), "uncovered-dimensional-aspects") => {
+                                out.push(Item::Atomic(Atomic::QName(xp::xq(d))))
+                            }
                             (Aspect::Dim(_), _) | (Aspect::Dims, _) => {}
-                            (x, "uncovered-non-dimensional-aspects") => out.push(Item::str(aspect_token(x))),
+                            (x, "uncovered-non-dimensional-aspects") => {
+                                out.push(Item::str(aspect_token(x)))
+                            }
                             _ => {}
                         }
                     }
                 }
                 Ok(out)
             }
-            _ => Err(XError::new("XPST0017", format!("function xfi:{} is not implemented", name))),
+            _ => Err(XError::new(
+                "XPST0017",
+                format!("function xfi:{} is not implemented", name),
+            )),
         }
     }
 
     pub fn context_equal(&self, f1: usize, f2: usize) -> bool {
-        [Aspect::Entity, Aspect::Period, Aspect::CSeg, Aspect::CScen].iter().all(|a| self.aspect_match(Some(f1), f2, a))
+        [Aspect::Entity, Aspect::Period, Aspect::CSeg, Aspect::CScen]
+            .iter()
+            .all(|a| self.aspect_match(Some(f1), f2, a))
     }
 
     pub fn value_equal(&self, f1: usize, f2: usize) -> bool {
@@ -695,8 +950,19 @@ impl<'a> Proc<'a> {
         }
         match (&a.value, &b.value) {
             (Some(x), Some(y)) => match (x.trim().parse::<f64>(), y.trim().parse::<f64>()) {
-                (Ok(p), Ok(q)) if self.dts.concept(&a.concept).map(|c| c.is_numeric).unwrap_or(false) => p == q,
-                _ => crossfoot_core::canonical::normalize_text(x) == crossfoot_core::canonical::normalize_text(y),
+                (Ok(p), Ok(q))
+                    if self
+                        .dts
+                        .concept(&a.concept)
+                        .map(|c| c.is_numeric)
+                        .unwrap_or(false) =>
+                {
+                    p == q
+                }
+                _ => {
+                    crossfoot_core::canonical::normalize_text(x)
+                        == crossfoot_core::canonical::normalize_text(y)
+                }
             },
             (None, None) => true,
             _ => false,
@@ -707,18 +973,29 @@ impl<'a> Proc<'a> {
         let n = node_arg(a, i)?;
         // relationships are represented by xs:integer ids wrapped in an attribute-less element;
         // we use the arc's index stored in a dedicated fragment tree
-        self.rel_of_node(&n).ok_or_else(|| type_err("expected a relationship"))
+        self.rel_of_node(&n)
+            .ok_or_else(|| type_err("expected a relationship"))
     }
 
     fn xff_uncovered_aspect(&self, a: &[Seq]) -> XResult<Seq> {
         let tok = str_arg(a, 0)?;
-        let dim = if a.len() > 1 && !a[1].is_empty() { Some(qname_arg(a, 1)?) } else { None };
-        let Some(st) = self.cur_state() else { return Ok(vec![]) };
+        let dim = if a.len() > 1 && !a[1].is_empty() {
+            Some(qname_arg(a, 1)?)
+        } else {
+            None
+        };
+        let Some(st) = self.cur_state() else {
+            return Ok(vec![]);
+        };
         let aspect = match (tok.as_str(), &dim) {
             ("dimension", Some(d)) => Aspect::Dim(d.clone()),
-            (t, _) => Aspect::from_token(t).ok_or_else(|| XError::new("XPTY0004", format!("unknown aspect {}", t)))?,
+            (t, _) => Aspect::from_token(t)
+                .ok_or_else(|| XError::new("XPTY0004", format!("unknown aspect {}", t)))?,
         };
-        let vb = st.bindings.iter().find(|b| b.kind == VKind::Fact && !b.fallback && b.uncovered(&aspect));
+        let vb = st
+            .bindings
+            .iter()
+            .find(|b| b.kind == VKind::Fact && !b.fallback && b.uncovered(&aspect));
         let Some(vb) = vb else { return Ok(vec![]) };
         let Some(f) = vb.fact else { return Ok(vec![]) };
         self.aspect_value_items(f, &aspect)
@@ -731,14 +1008,30 @@ impl<'a> Proc<'a> {
             Aspect::Location => one(self.tree.node(fi.x).parent())?,
             Aspect::Entity => one(self.identifier_x(f).map(|x| self.tree.node(x)))?,
             Aspect::Period => one(self.period_x(f).map(|x| self.tree.node(x)))?,
-            Aspect::Unit => one(fi.unit.map(|u| self.unit_x[u]).filter(|x| *x != xp::NONE).map(|x| self.tree.node(x)))?,
-            Aspect::CSeg | Aspect::CScen => one(self.container_node(f, *aspect == Aspect::CSeg).map(|n| self.tree.node(self.map[n.id.0 as usize])))?,
-            Aspect::NSeg | Aspect::NScen => self.non_dim_nodes(f, *aspect == Aspect::NSeg).into_iter().map(|n| Item::Node(self.tree.node(self.map[n.id.0 as usize]))).collect(),
+            Aspect::Unit => one(fi
+                .unit
+                .map(|u| self.unit_x[u])
+                .filter(|x| *x != xp::NONE)
+                .map(|x| self.tree.node(x)))?,
+            Aspect::CSeg | Aspect::CScen => one(self
+                .container_node(f, *aspect == Aspect::CSeg)
+                .map(|n| self.tree.node(self.map[n.id.0 as usize])))?,
+            Aspect::NSeg | Aspect::NScen => self
+                .non_dim_nodes(f, *aspect == Aspect::NSeg)
+                .into_iter()
+                .map(|n| Item::Node(self.tree.node(self.map[n.id.0 as usize])))
+                .collect(),
             Aspect::Dim(d) => match self.dim_value(f, d) {
-                Some(DV::Explicit(m, _)) | Some(DV::Default(m)) => vec![Item::Atomic(Atomic::QName(xp::xq(&m)))],
+                Some(DV::Explicit(m, _)) | Some(DV::Default(m)) => {
+                    vec![Item::Atomic(Atomic::QName(xp::xq(&m)))]
+                }
                 Some(DV::Typed(_, fr, _)) => {
                     let tm = self.tree.node(self.map[fr.node.0 as usize]);
-                    tm.children().filter(|c| c.kind() == NodeKind::Element).take(1).map(Item::Node).collect()
+                    tm.children()
+                        .filter(|c| c.kind() == NodeKind::Element)
+                        .take(1)
+                        .map(Item::Node)
+                        .collect()
                 }
                 None => vec![],
             },
@@ -756,11 +1049,29 @@ impl<'a> Proc<'a> {
             cargs.push(coerce(a, t, self.res_node(cf.res))?);
         }
         let Some(imp) = cf.implementation else {
-            return Err(err("xbrlcfie:missingCFIRelationship", format!("custom function {} has no implementation", cf.name.clark())));
+            return Err(err(
+                "xbrlcfie:missingCFIRelationship",
+                format!("custom function {} has no implementation", cf.name.clark()),
+            ));
         };
         let node = self.res_node(imp);
-        let inputs: Vec<QName> = node.elements().filter(|c| c.is(NS_CFI, "input")).filter_map(|c| c.att("name").and_then(|n| xp::resolve_qname_nodefault(c, n))).collect();
-        let steps: Vec<(QName, crossfoot_core::xml::Node<'_>)> = node.elements().filter(|c| c.is(NS_CFI, "step")).filter_map(|c| c.att("name").and_then(|n| xp::resolve_qname_nodefault(c, n)).map(|q| (q, c))).collect();
+        let inputs: Vec<QName> = node
+            .elements()
+            .filter(|c| c.is(NS_CFI, "input"))
+            .filter_map(|c| {
+                c.att("name")
+                    .and_then(|n| xp::resolve_qname_nodefault(c, n))
+            })
+            .collect();
+        let steps: Vec<(QName, crossfoot_core::xml::Node<'_>)> = node
+            .elements()
+            .filter(|c| c.is(NS_CFI, "step"))
+            .filter_map(|c| {
+                c.att("name")
+                    .and_then(|n| xp::resolve_qname_nodefault(c, n))
+                    .map(|q| (q, c))
+            })
+            .collect();
         let mut g: HashMap<XQ, usize> = HashMap::new();
         let mut names: Vec<QName> = Vec::new();
         for q in inputs.iter().chain(steps.iter().map(|s| &s.0)) {
@@ -784,7 +1095,10 @@ impl<'a> Proc<'a> {
             let slot = g[&xp::xq(q)];
             vals[slot] = Some(Rc::new(cargs.get(k).cloned().unwrap_or_default()));
         }
-        let scope = Rc::new(Scope { globals: Rc::new(g), names });
+        let scope = Rc::new(Scope {
+            globals: Rc::new(g),
+            names,
+        });
         let mut st = EvalState {
             vsi: 1_000_000 + i,
             scope,
@@ -802,7 +1116,10 @@ impl<'a> Proc<'a> {
             let slot = st.scope.globals[&xp::xq(q)];
             st.vals[slot] = Some(Rc::new(v));
         }
-        let out = node.elements().find(|c| c.is(NS_CFI, "output")).ok_or_else(|| err("xbrlcfie:missingOutput", "no cfi:output"))?;
+        let out = node
+            .elements()
+            .find(|c| c.is(NS_CFI, "output"))
+            .ok_or_else(|| err("xbrlcfie:missingOutput", "no cfi:output"))?;
         let v = self.eval_expr(Some(&st), out, &out.string_value(), None)?;
         coerce(v, &cf.output, self.res_node(cf.res))
     }
@@ -827,7 +1144,11 @@ fn qname_from(n: &NodeRef, s: &str) -> Atomic {
     let s = s.trim();
     let (p, l) = s.split_once(':').unwrap_or(("", s));
     let ns = n.lookup_prefix(p);
-    Atomic::QName(XQ::new(if p.is_empty() { None } else { Some(p) }, ns.as_deref(), l))
+    Atomic::QName(XQ::new(
+        if p.is_empty() { None } else { Some(p) },
+        ns.as_deref(),
+        l,
+    ))
 }
 
 pub fn node_s_equal(a: &NodeRef, b: &NodeRef) -> bool {
@@ -850,8 +1171,14 @@ pub fn node_s_equal(a: &NodeRef, b: &NodeRef) -> bool {
                     _ => return false,
                 }
             }
-            let ac: Vec<NodeRef> = a.children().filter(|c| c.kind() == NodeKind::Element).collect();
-            let bc: Vec<NodeRef> = b.children().filter(|c| c.kind() == NodeKind::Element).collect();
+            let ac: Vec<NodeRef> = a
+                .children()
+                .filter(|c| c.kind() == NodeKind::Element)
+                .collect();
+            let bc: Vec<NodeRef> = b
+                .children()
+                .filter(|c| c.kind() == NodeKind::Element)
+                .collect();
             if ac.is_empty() && bc.is_empty() {
                 return a.string_value().trim() == b.string_value().trim();
             }
@@ -879,11 +1206,16 @@ pub fn coerce(v: Seq, ty: &str, ctx: crossfoot_core::xml::Node<'_>) -> XResult<S
     let atomic_target = if base.contains('(') {
         None
     } else {
-        xp::resolve_qname(ctx, base).filter(|q| &*q.ns == crossfoot_xpath::xdm::atomic::XS).and_then(|q| AT::from_local(&q.local))
+        xp::resolve_qname(ctx, base)
+            .filter(|q| &*q.ns == crossfoot_xpath::xdm::atomic::XS)
+            .and_then(|q| AT::from_local(&q.local))
     };
     let Some(at) = atomic_target else {
         if !card_ok {
-            return Err(type_err(&format!("cardinality of value does not match {}", ty)));
+            return Err(type_err(&format!(
+                "cardinality of value does not match {}",
+                ty
+            )));
         }
         return Ok(v);
     };
@@ -894,17 +1226,27 @@ pub fn coerce(v: Seq, ty: &str, ctx: crossfoot_core::xml::Node<'_>) -> XResult<S
         Some('+') => !atoms.is_empty(),
         _ => true,
     }) {
-        return Err(type_err(&format!("cardinality of value does not match {}", ty)));
+        return Err(type_err(&format!(
+            "cardinality of value does not match {}",
+            ty
+        )));
     }
     let mut out = Vec::new();
     for a in atoms {
         let t = a.type_of();
         if t == at || t.derives_from(at) {
             out.push(Item::Atomic(a));
-        } else if t == AT::Untyped || (t.is_numeric() && at.is_numeric() && numeric_promotable(t, at)) || (t == AT::AnyURI && at == AT::String) {
+        } else if t == AT::Untyped
+            || (t.is_numeric() && at.is_numeric() && numeric_promotable(t, at))
+            || (t == AT::AnyURI && at == AT::String)
+        {
             out.push(Item::Atomic(cast(&a, at, None)?));
         } else {
-            return Err(type_err(&format!("value of type xs:{} does not match {}", t.local_name(), ty)));
+            return Err(type_err(&format!(
+                "value of type xs:{} does not match {}",
+                t.local_name(),
+                ty
+            )));
         }
     }
     Ok(out)

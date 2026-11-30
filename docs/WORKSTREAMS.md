@@ -37,7 +37,7 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 | xsd | `crates/xsd` (implementation) | `conformance xsd` (10,085 XSTS value/facet variations) | wave 1 | baseline 53.90% |
 | dimensions | `crates/dimensions` | `conformance dimensions` | wave 1 | baseline 52.45% |
 | inline | `crates/inline` | `conformance inline` + corpus compare | wave 1 | baseline 22.67% |
-| formula | `crates/xpath`, `crates/formula`, `bench/runner/src/formula_check.rs` | `conformance formula` | wave 1 | baseline 80.32% (counts not yet checked) |
+| formula | `crates/xpath`, `crates/formula`, `bench/runner/src/formula_check.rs` | `conformance formula` | wave 1 done | 90.90% strict (619/681, honest: counts + output instances checked; honest baseline 4.99%) |
 | table | `crates/table` | `conformance table` | wave 2 | baseline 72.80% |
 | rules | `crates/rules` | `conformance esef`, `conformance utr` | wave 2 | — |
 | oim / render / tagger | `crates/oim`, `crates/render`, `crates/tagger` | see CHARTER | wave 2–3 | — |
@@ -45,4 +45,13 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 
 ## Proposals
 
-(none yet)
+- **formula → orchestrator (applied in the formula worktree, please ratify):** `bench/runner/Cargo.toml`
+  gains `crossfoot-formula.workspace = true` and `crossfoot-instance.workspace = true` so
+  `formula_check::check` can call `crossfoot_formula::run` (assertion counts) and load the output
+  instance against the input DTS. `Cargo.lock` changes accordingly (plus `unicode-*` crates for
+  `crates/xpath`, `regex` for `crates/formula`).
+- **formula → orchestrator:** pass testcase-supplied formula parameters to the engine. The suite's
+  `<data><parameter name= datatype= value=>` elements (21231 V-03, 22020 V-06/07/07a/08) need the
+  runner to read them into `Variation` and an engine entry point that forwards them, e.g.
+  `ValidateOptions { formula_parameters: Vec<(String /*Clark name*/, String /*datatype Clark*/, String /*value*/)>, .. }`
+  passed to `crossfoot_formula::run` via `FormulaOptions::parameters`. Five variations are blocked on it.

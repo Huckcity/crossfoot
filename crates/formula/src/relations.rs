@@ -24,12 +24,24 @@ struct RelSet<'a> {
 
 impl<'a> RelSet<'a> {
     fn from(&self, q: &QName) -> Vec<RelId> {
-        let mut v: Vec<&(RelId, &Relationship)> = self.rels.iter().filter(|(_, r)| matches!(&r.from, Endpoint::Concept(c) if c == q)).collect();
-        v.sort_by(|a, b| a.1.order.partial_cmp(&b.1.order).unwrap_or(std::cmp::Ordering::Equal));
+        let mut v: Vec<&(RelId, &Relationship)> = self
+            .rels
+            .iter()
+            .filter(|(_, r)| matches!(&r.from, Endpoint::Concept(c) if c == q))
+            .collect();
+        v.sort_by(|a, b| {
+            a.1.order
+                .partial_cmp(&b.1.order)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         v.into_iter().map(|x| x.0).collect()
     }
     fn to(&self, q: &QName) -> Vec<RelId> {
-        self.rels.iter().filter(|(_, r)| matches!(&r.to, Endpoint::Concept(c) if c == q)).map(|x| x.0).collect()
+        self.rels
+            .iter()
+            .filter(|(_, r)| matches!(&r.to, Endpoint::Concept(c) if c == q))
+            .map(|x| x.0)
+            .collect()
     }
     fn get(&self, id: RelId) -> &'a Relationship {
         self.rels.iter().find(|x| x.0 == id).map(|x| x.1).unwrap()
@@ -86,7 +98,13 @@ impl<'a> Proc<'a> {
         Some(RelId(n.idx - 2))
     }
 
-    fn rel_set(&self, linkrole: Option<&str>, arcrole: &str, link: Option<&QName>, arc: Option<&QName>) -> RelSet<'a> {
+    fn rel_set(
+        &self,
+        linkrole: Option<&str>,
+        arcrole: &str,
+        link: Option<&QName>,
+        arc: Option<&QName>,
+    ) -> RelSet<'a> {
         let dts: &'a crossfoot_core::Dts = self.dts;
         let mut rels: Vec<(RelId, &'a Relationship)> = Vec::new();
         for (k, ids) in dts.networks.iter() {
@@ -95,7 +113,9 @@ impl<'a> Proc<'a> {
             }
             for &id in ids {
                 let r = dts.rel(id);
-                if link.map(|l| &r.link_name == l).unwrap_or(true) && arc.map(|a| &r.arc_name == a).unwrap_or(true) {
+                if link.map(|l| &r.link_name == l).unwrap_or(true)
+                    && arc.map(|a| &r.arc_name == a).unwrap_or(true)
+                {
                     rels.push((id, r));
                 }
             }
@@ -105,10 +125,29 @@ impl<'a> Proc<'a> {
 
     /// `xfi:concept-relationships` core: relationship ids from a source concept along an axis.
     #[allow(clippy::too_many_arguments)]
-    pub fn concept_rels(&self, source: &QName, linkrole: &str, arcrole: &str, axis: &str, generations: Option<i64>, link: Option<&QName>, arc: Option<&QName>) -> XResult<Vec<RelId>> {
-        let allowed = ["descendant", "child", "ancestor", "parent", "sibling", "sibling-or-descendant"];
+    pub fn concept_rels(
+        &self,
+        source: &QName,
+        linkrole: &str,
+        arcrole: &str,
+        axis: &str,
+        generations: Option<i64>,
+        link: Option<&QName>,
+        arc: Option<&QName>,
+    ) -> XResult<Vec<RelId>> {
+        let allowed = [
+            "descendant",
+            "child",
+            "ancestor",
+            "parent",
+            "sibling",
+            "sibling-or-descendant",
+        ];
         if !allowed.contains(&axis) {
-            return Err(err("xfie:InvalidConceptRelationParameters", format!("invalid axis {}", axis)));
+            return Err(err(
+                "xfie:InvalidConceptRelationParameters",
+                format!("invalid axis {}", axis),
+            ));
         }
         let is_root = source.is(XFI_ROOT.0, XFI_ROOT.1);
         if !is_root && self.dts.concept(source).is_none() {
@@ -117,10 +156,16 @@ impl<'a> Proc<'a> {
         let mut generations = match generations {
             Some(g) => {
                 if g < 0 {
-                    return Err(err("xfie:InvalidConceptRelationParameters", "generations must be non-negative"));
+                    return Err(err(
+                        "xfie:InvalidConceptRelationParameters",
+                        "generations must be non-negative",
+                    ));
                 }
                 if matches!(axis, "child" | "parent" | "sibling") && g != 1 {
-                    return Err(err("xfie:InvalidConceptRelationParameters", "generations must be 1 for this axis"));
+                    return Err(err(
+                        "xfie:InvalidConceptRelationParameters",
+                        "generations must be 1 for this axis",
+                    ));
                 }
                 g
             }
@@ -172,12 +217,19 @@ impl<'a> Proc<'a> {
             rels = rs.to(source);
         } else {
             let to = rs.to(source);
-            let Some(&self_rel) = to.first() else { return Ok(vec![]) };
+            let Some(&self_rel) = to.first() else {
+                return Ok(vec![]);
+            };
             let parent = concept_of(&rs.get(self_rel).from).cloned();
-            let Some(parent) = parent else { return Ok(vec![]) };
+            let Some(parent) = parent else {
+                return Ok(vec![]);
+            };
             let sibs = rs.from(&parent);
             if axis == "sibling" {
-                return Ok(sibs.into_iter().filter(|r| concept_of(&rs.get(*r).to) != Some(source)).collect());
+                return Ok(sibs
+                    .into_iter()
+                    .filter(|r| concept_of(&rs.get(*r).to) != Some(source))
+                    .collect());
             }
             // sibling-or-descendant
             let g = if generations == 0 { 0 } else { generations + 1 };
@@ -196,34 +248,67 @@ impl<'a> Proc<'a> {
         Ok(result)
     }
 
-    fn rel_step(&self, rs: &RelSet<'_>, rels: &[RelId], axis: &str, generations: i64, result: &mut Vec<RelId>, visited: &mut HashSet<QName>) {
+    fn rel_step(
+        &self,
+        rs: &RelSet<'_>,
+        rels: &[RelId],
+        axis: &str,
+        generations: i64,
+        result: &mut Vec<RelId>,
+        visited: &mut HashSet<QName>,
+    ) {
         for &r in rels {
             let rel = rs.get(r);
-            let concept = if axis == "descendant" { concept_of(&rel.to) } else { concept_of(&rel.from) };
+            let concept = if axis == "descendant" {
+                concept_of(&rel.to)
+            } else {
+                concept_of(&rel.from)
+            };
             result.push(r);
-            let Some(concept) = concept.cloned() else { continue };
+            let Some(concept) = concept.cloned() else {
+                continue;
+            };
             if generations > 1 || (generations == 0 && !visited.contains(&concept)) {
                 let next = if generations > 1 { generations - 1 } else { 0 };
                 if generations == 0 {
                     visited.insert(concept.clone());
                 }
-                let step = if axis == "descendant" { rs.from(&concept) } else { rs.to(&concept) };
+                let step = if axis == "descendant" {
+                    rs.from(&concept)
+                } else {
+                    rs.to(&concept)
+                };
                 self.rel_step(rs, &step, axis, next, result, visited);
             }
         }
     }
 
     pub fn concept_relationships(&self, a: &[Seq]) -> XResult<Seq> {
-        let at = |i: usize| -> XResult<Vec<Atomic>> { atomize(a.get(i).map(|s| s.as_slice()).unwrap_or(&[])) };
+        let at = |i: usize| -> XResult<Vec<Atomic>> {
+            atomize(a.get(i).map(|s| s.as_slice()).unwrap_or(&[]))
+        };
         let source = match at(0)?.first() {
             Some(Atomic::QName(q)) => xp::cq(q),
             Some(_) => return Err(XError::new("XPTY0004", "source must be an xs:QName")),
             None => return Ok(vec![]),
         };
-        let linkrole = at(1)?.first().map(|x| x.to_string_owned()).unwrap_or_default();
-        let arcrole = at(2)?.first().map(|x| x.to_string_owned()).unwrap_or_default();
-        let axis = at(3)?.first().map(|x| x.to_string_owned()).unwrap_or_default();
-        let generations = if a.len() > 4 { at(4)?.first().map(|x| x.to_f64() as i64) } else { None };
+        let linkrole = at(1)?
+            .first()
+            .map(|x| x.to_string_owned())
+            .unwrap_or_default();
+        let arcrole = at(2)?
+            .first()
+            .map(|x| x.to_string_owned())
+            .unwrap_or_default();
+        let axis = at(3)?
+            .first()
+            .map(|x| x.to_string_owned())
+            .unwrap_or_default();
+        let generations = if a.len() > 4 {
+            at(4)?.first().map(|x| x.to_f64() as i64)
+        } else {
+            None
+        };
         let link = if a.len() > 5 {
             match at(5)?.first() {
                 Some(Atomic::QName(q)) => Some(xp::cq(q)),
@@ -240,11 +325,25 @@ impl<'a> Proc<'a> {
         } else {
             None
         };
-        let rels = self.concept_rels(&source, &linkrole, &arcrole, &axis, generations, link.as_ref(), arc.as_ref())?;
+        let rels = self.concept_rels(
+            &source,
+            &linkrole,
+            &arcrole,
+            &axis,
+            generations,
+            link.as_ref(),
+            arc.as_ref(),
+        )?;
         Ok(rels.into_iter().map(|r| self.rel_item(r)).collect())
     }
 
-    fn crf_value(&self, st: &EvalState, n: Node<'_>, plain: &str, expr: &str) -> XResult<Option<String>> {
+    fn crf_value(
+        &self,
+        st: &EvalState,
+        n: Node<'_>,
+        plain: &str,
+        expr: &str,
+    ) -> XResult<Option<String>> {
         if let Some(c) = n.elements().find(|c| c.is(NS_CRF, plain)) {
             return Ok(Some(c.string_value().trim().to_string()));
         }
@@ -254,7 +353,13 @@ impl<'a> Proc<'a> {
         Ok(None)
     }
 
-    fn crf_qname(&self, st: &EvalState, n: Node<'_>, plain: &str, expr: &str) -> XResult<Option<QName>> {
+    fn crf_qname(
+        &self,
+        st: &EvalState,
+        n: Node<'_>,
+        plain: &str,
+        expr: &str,
+    ) -> XResult<Option<QName>> {
         if let Some(c) = n.elements().find(|c| c.is(NS_CRF, plain)) {
             return Ok(xp::resolve_qname(c, &c.string_value()));
         }
@@ -265,19 +370,53 @@ impl<'a> Proc<'a> {
     }
 
     pub fn concept_relation_pred(&self, st: &EvalState, n: Node<'_>, f: usize) -> XResult<bool> {
-        let source: Option<QName> = if let Some(v) = n.elements().find(|c| c.is(NS_CRF, "variable")) {
+        let source: Option<QName> = if let Some(v) = n.elements().find(|c| c.is(NS_CRF, "variable"))
+        {
             let var = xp::resolve_qname_nodefault(v, &v.string_value());
-            var.and_then(|var| st.bindings.iter().rev().find(|b| b.name == var && b.kind == VKind::Fact && !b.fallback).and_then(|b| b.fact)).map(|of| self.facts[of].concept.clone())
+            var.and_then(|var| {
+                st.bindings
+                    .iter()
+                    .rev()
+                    .find(|b| b.name == var && b.kind == VKind::Fact && !b.fallback)
+                    .and_then(|b| b.fact)
+            })
+            .map(|of| self.facts[of].concept.clone())
         } else {
-            self.crf_qname(st, n, "qname", "qnameExpression").ok().flatten()
+            self.crf_qname(st, n, "qname", "qnameExpression")
+                .ok()
+                .flatten()
         };
-        let Some(source) = source else { return Ok(false) };
-        let linkrole = self.crf_value(st, n, "linkrole", "linkroleExpression").ok().flatten().unwrap_or_default();
-        let link = self.crf_qname(st, n, "linkname", "linknameExpression").ok().flatten();
-        let arcrole = self.crf_value(st, n, "arcrole", "arcroleExpression").ok().flatten().unwrap_or_default();
-        let arc = self.crf_qname(st, n, "arcname", "arcnameExpression").ok().flatten();
-        let axis = n.elements().find(|c| c.is(NS_CRF, "axis")).map(|c| c.string_value().trim().to_string()).unwrap_or_else(|| "child".into());
-        let generations: i64 = match n.elements().find(|c| c.is(NS_CRF, "generations")).and_then(|c| c.string_value().trim().parse().ok()) {
+        let Some(source) = source else {
+            return Ok(false);
+        };
+        let linkrole = self
+            .crf_value(st, n, "linkrole", "linkroleExpression")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let link = self
+            .crf_qname(st, n, "linkname", "linknameExpression")
+            .ok()
+            .flatten();
+        let arcrole = self
+            .crf_value(st, n, "arcrole", "arcroleExpression")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let arc = self
+            .crf_qname(st, n, "arcname", "arcnameExpression")
+            .ok()
+            .flatten();
+        let axis = n
+            .elements()
+            .find(|c| c.is(NS_CRF, "axis"))
+            .map(|c| c.string_value().trim().to_string())
+            .unwrap_or_else(|| "child".into());
+        let generations: i64 = match n
+            .elements()
+            .find(|c| c.is(NS_CRF, "generations"))
+            .and_then(|c| c.string_value().trim().parse().ok())
+        {
             Some(g) => g,
             None => {
                 if matches!(axis.as_str(), "sibling" | "child" | "parent") {
@@ -289,7 +428,17 @@ impl<'a> Proc<'a> {
         };
         let is_from = axis.starts_with("parent") || axis.starts_with("ancestor");
         let base_axis = axis.replace("-or-self", "");
-        let rels = self.concept_rels(&source, &linkrole, &arcrole, &base_axis, Some(generations), link.as_ref(), arc.as_ref()).unwrap_or_default();
+        let rels = self
+            .concept_rels(
+                &source,
+                &linkrole,
+                &arcrole,
+                &base_axis,
+                Some(generations),
+                link.as_ref(),
+                arc.as_ref(),
+            )
+            .unwrap_or_default();
         let fq = &self.facts[f].concept;
         let test = n.att("test");
         for r in &rels {
@@ -298,15 +447,33 @@ impl<'a> Proc<'a> {
             if concept_of(ep) == Some(fq) {
                 let ok = match test {
                     None => true,
-                    Some(t) => self.eval_bool(Some(st), n, t, Some(self.rel_item(*r))).unwrap_or(false),
+                    Some(t) => self
+                        .eval_bool(Some(st), n, t, Some(self.rel_item(*r)))
+                        .unwrap_or(false),
                 };
                 if ok {
                     return Ok(true);
                 }
             }
         }
-        let crel = |q: &QName, ax: &str| self.concept_rels(q, &linkrole, &arcrole, ax, Some(1), link.as_ref(), arc.as_ref()).unwrap_or_default();
-        if axis.starts_with("sibling") && fq != &source && crel(&source, "parent").is_empty() && crel(fq, "parent").is_empty() && !crel(fq, "child").is_empty() {
+        let crel = |q: &QName, ax: &str| {
+            self.concept_rels(
+                q,
+                &linkrole,
+                &arcrole,
+                ax,
+                Some(1),
+                link.as_ref(),
+                arc.as_ref(),
+            )
+            .unwrap_or_default()
+        };
+        if axis.starts_with("sibling")
+            && fq != &source
+            && crel(&source, "parent").is_empty()
+            && crel(fq, "parent").is_empty()
+            && !crel(fq, "child").is_empty()
+        {
             return Ok(true);
         }
         if axis.ends_with("-or-self") {

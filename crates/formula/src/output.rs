@@ -47,7 +47,6 @@ pub struct OutFact {
     pub decimals: Option<String>,
     pub precision: Option<String>,
     pub qname_value: Option<QName>,
-    pub dimensional: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -178,7 +177,8 @@ fn compile_rule(r: &mut Rules, el: Node<'_>) {
             }
         }
         "duration" => {
-            r.vals.insert(RK::PeriodType, vec![RV::S("duration".into())]);
+            r.vals
+                .insert(RK::PeriodType, vec![RV::S("duration".into())]);
             if let Some(v) = el.att("start") {
                 add_prog(r, RK::Start, v, el);
             }
@@ -197,17 +197,30 @@ fn compile_rule(r: &mut Rules, el: Node<'_>) {
                 if r.vals.contains_key(&RK::Augment) {
                     r.conflicts.push("augment".into());
                 }
-                r.vals.insert(RK::Augment, vec![RV::S(a.trim().to_string())]);
+                r.vals
+                    .insert(RK::Augment, vec![RV::S(a.trim().to_string())]);
             }
         }
         "multiplyBy" | "divideBy" => {
-            let k = if name == "multiplyBy" { RK::MultiplyBy } else { RK::DivideBy };
+            let k = if name == "multiplyBy" {
+                RK::MultiplyBy
+            } else {
+                RK::DivideBy
+            };
             if let Some(m) = el.att("measure") {
                 add_prog(r, k, m, el);
             }
         }
         "occEmpty" | "occFragments" | "occXpath" => {
-            let k = if el.att("occ").map(|o| o.trim() == "segment").unwrap_or(false) { RK::Seg } else { RK::Scen };
+            let k = if el
+                .att("occ")
+                .map(|o| o.trim() == "segment")
+                .unwrap_or(false)
+            {
+                RK::Seg
+            } else {
+                RK::Scen
+            };
             match name {
                 "occFragments" => {
                     for c in el.elements() {
@@ -221,7 +234,9 @@ fn compile_rule(r: &mut Rules, el: Node<'_>) {
         "explicitDimension" | "typedDimension" => {
             if let Some(d) = el.att("dimension").and_then(|d| xp::resolve_qname(el, d)) {
                 r.vals.entry(RK::Dims).or_default().push(RV::Q(d.clone()));
-                let has = el.elements().any(|c| &*c.name().ns == F && matches!(c.local(), "omit" | "member" | "value" | "xpath"));
+                let has = el.elements().any(|c| {
+                    &*c.name().ns == F && matches!(c.local(), "omit" | "member" | "value" | "xpath")
+                });
                 if !has {
                     if r.vals.contains_key(&RK::Dim(d.clone())) {
                         r.conflicts.push(format!("dimension {}", d.clark()));
@@ -251,9 +266,23 @@ pub(crate) fn rule_source(formula: Node<'_>, rk: &RK) -> Option<QName> {
             RK::Augment => d.local() == "unit",
             RK::MultiplyBy => d.local() == "multiplyBy" && d.att("source").is_some(),
             RK::DivideBy => d.local() == "divideBy" && d.att("source").is_some(),
-            RK::Seg => matches!(d.local(), "occFragments" | "occXpath") && d.att("occ").map(|o| o.trim() == "segment").unwrap_or(false),
-            RK::Scen => matches!(d.local(), "occFragments" | "occXpath") && d.att("occ").map(|o| o.trim() == "scenario").unwrap_or(false),
-            RK::Dim(q) => matches!(d.local(), "explicitDimension" | "typedDimension") && d.att("dimension").and_then(|x| xp::resolve_qname(*d, x)).as_ref() == Some(q),
+            RK::Seg => {
+                matches!(d.local(), "occFragments" | "occXpath")
+                    && d.att("occ").map(|o| o.trim() == "segment").unwrap_or(false)
+            }
+            RK::Scen => {
+                matches!(d.local(), "occFragments" | "occXpath")
+                    && d.att("occ")
+                        .map(|o| o.trim() == "scenario")
+                        .unwrap_or(false)
+            }
+            RK::Dim(q) => {
+                matches!(d.local(), "explicitDimension" | "typedDimension")
+                    && d.att("dimension")
+                        .and_then(|x| xp::resolve_qname(*d, x))
+                        .as_ref()
+                        == Some(q)
+            }
             _ => false,
         })
         .collect();
@@ -298,7 +327,13 @@ enum Src {
 }
 
 impl<'a> Proc<'a> {
-    fn sav(&self, st: &EvalState, source: &Option<QName>, aspect: &Aspect, missing: Option<&str>) -> Src {
+    fn sav(
+        &self,
+        st: &EvalState,
+        source: &Option<QName>,
+        aspect: &Aspect,
+        missing: Option<&str>,
+    ) -> Src {
         let unc = source.as_ref().map(is_uncovered_qname).unwrap_or(false);
         let mut out = match (missing, unc) {
             (None, _) => Src::None,
@@ -334,7 +369,13 @@ impl<'a> Proc<'a> {
         out
     }
 
-    fn rule_prog_atomic(&self, st: &EvalState, formula: Node<'_>, rules: &Rules, k: &RK) -> XResult<Option<Atomic>> {
+    fn rule_prog_atomic(
+        &self,
+        st: &EvalState,
+        formula: Node<'_>,
+        rules: &Rules,
+        k: &RK,
+    ) -> XResult<Option<Atomic>> {
         if let Some(ps) = rules.progs.get(k) {
             if let Some((e, nid)) = ps.first() {
                 let n = formula.doc.node(*nid);
@@ -356,9 +397,17 @@ impl<'a> Proc<'a> {
             _ => match self.rule_prog_atomic(st, fnode, &rules, &RK::Concept)? {
                 Some(Atomic::QName(q)) => Some(xp::cq(&q)),
                 Some(_) => {
-                    return Err(crate::eval::err("err:XPTY0004", "concept rule must be an xs:QName"));
+                    return Err(crate::eval::err(
+                        "err:XPTY0004",
+                        "concept rule must be an xs:QName",
+                    ));
                 }
-                None => match self.sav(st, &rule_source(fnode, &RK::Concept), &Aspect::Concept, Some("xbrlfe:missingConceptRule")) {
+                None => match self.sav(
+                    st,
+                    &rule_source(fnode, &RK::Concept),
+                    &Aspect::Concept,
+                    Some("xbrlfe:missingConceptRule"),
+                ) {
                     Src::Fact(f) => Some(self.facts[f].concept.clone()),
                     Src::Err(e) => {
                         errors.push(e);
@@ -380,11 +429,23 @@ impl<'a> Proc<'a> {
         let mut ident = String::new();
         {
             let src = rule_source(fnode, &RK::Scheme);
-            let from_src = |p: &Proc<'_>| p.sav(st, &src, &Aspect::Entity, Some("xbrlfe:missingEntityIdentifierRule"));
+            let from_src = |p: &Proc<'_>| {
+                p.sav(
+                    st,
+                    &src,
+                    &Aspect::Entity,
+                    Some("xbrlfe:missingEntityIdentifierRule"),
+                )
+            };
             match self.rule_prog_atomic(st, fnode, &rules, &RK::Scheme)? {
                 Some(a) => scheme = a.to_string_owned(),
                 None => match from_src(self) {
-                    Src::Fact(f) => scheme = self.ctx_of(f).map(|c| c.entity_scheme.to_string()).unwrap_or_default(),
+                    Src::Fact(f) => {
+                        scheme = self
+                            .ctx_of(f)
+                            .map(|c| c.entity_scheme.to_string())
+                            .unwrap_or_default()
+                    }
                     Src::Err(e) => errors.push(e),
                     Src::None => {}
                 },
@@ -392,7 +453,12 @@ impl<'a> Proc<'a> {
             match self.rule_prog_atomic(st, fnode, &rules, &RK::Value)? {
                 Some(a) => ident = a.to_string_owned(),
                 None => match from_src(self) {
-                    Src::Fact(f) => ident = self.ctx_of(f).map(|c| c.entity_id.trim().to_string()).unwrap_or_default(),
+                    Src::Fact(f) => {
+                        ident = self
+                            .ctx_of(f)
+                            .map(|c| c.entity_id.trim().to_string())
+                            .unwrap_or_default()
+                    }
                     Src::Err(e) => errors.push(e),
                     Src::None => {}
                 },
@@ -407,21 +473,22 @@ impl<'a> Proc<'a> {
                 Src::Fact(f) => self.ctx_of(*f).map(|c| &c.period),
                 _ => None,
             };
-            let ptype: Option<String> = match rules.vals.get(&RK::PeriodType).and_then(|v| v.first()) {
-                Some(RV::S(s)) => Some(s.clone()),
-                _ => match &sav {
-                    Src::Fact(_) => src_period.map(|p| match p {
-                        Period::Instant(_) => "instant".to_string(),
-                        Period::Duration { .. } => "duration".to_string(),
-                        Period::Forever => "forever".to_string(),
-                    }),
-                    Src::Err(e) => {
-                        errors.push(e.clone());
-                        None
-                    }
-                    Src::None => None,
-                },
-            };
+            let ptype: Option<String> =
+                match rules.vals.get(&RK::PeriodType).and_then(|v| v.first()) {
+                    Some(RV::S(s)) => Some(s.clone()),
+                    _ => match &sav {
+                        Src::Fact(_) => src_period.map(|p| match p {
+                            Period::Instant(_) => "instant".to_string(),
+                            Period::Duration { .. } => "duration".to_string(),
+                            Period::Forever => "forever".to_string(),
+                        }),
+                        Src::Err(e) => {
+                            errors.push(e.clone());
+                            None
+                        }
+                        Src::None => None,
+                    },
+                };
             let dt_rule = |k: &RK, start: bool| -> XResult<Option<String>> {
                 match self.rule_prog_atomic(st, fnode, &rules, k)? {
                     Some(a) => {
@@ -437,8 +504,12 @@ impl<'a> Proc<'a> {
                     let v = match dt_rule(&RK::Instant, false)? {
                         Some(s) => Some(s),
                         None => match (&sav, src_period) {
-                            (Src::Fact(_), Some(Period::Instant(i))) => Some(fmt_period_dt(i, true)),
-                            (Src::Fact(_), Some(Period::Duration { end, .. })) => Some(fmt_period_dt(end, true)),
+                            (Src::Fact(_), Some(Period::Instant(i))) => {
+                                Some(fmt_period_dt(i, true))
+                            }
+                            (Src::Fact(_), Some(Period::Duration { end, .. })) => {
+                                Some(fmt_period_dt(end, true))
+                            }
                             (Src::Err(e), _) => {
                                 errors.push(e.clone());
                                 None
@@ -455,8 +526,12 @@ impl<'a> Proc<'a> {
                     let s = match dt_rule(&RK::Start, true)? {
                         Some(s) => Some(s),
                         None => match (&sav, src_period) {
-                            (Src::Fact(_), Some(Period::Duration { start, .. })) => Some(fmt_period_dt(start, false)),
-                            (Src::Fact(_), Some(Period::Instant(i))) => Some(fmt_period_dt(i, true)),
+                            (Src::Fact(_), Some(Period::Duration { start, .. })) => {
+                                Some(fmt_period_dt(start, false))
+                            }
+                            (Src::Fact(_), Some(Period::Instant(i))) => {
+                                Some(fmt_period_dt(i, true))
+                            }
                             (Src::Err(e), _) => {
                                 errors.push(e.clone());
                                 None
@@ -470,8 +545,12 @@ impl<'a> Proc<'a> {
                     let e = match dt_rule(&RK::End, false)? {
                         Some(s) => Some(s),
                         None => match (&sav, src_period) {
-                            (Src::Fact(_), Some(Period::Duration { end, .. })) => Some(fmt_period_dt(end, true)),
-                            (Src::Fact(_), Some(Period::Instant(i))) => Some(fmt_period_dt(i, true)),
+                            (Src::Fact(_), Some(Period::Duration { end, .. })) => {
+                                Some(fmt_period_dt(end, true))
+                            }
+                            (Src::Fact(_), Some(Period::Instant(i))) => {
+                                Some(fmt_period_dt(i, true))
+                            }
                             (Src::Err(e), _) => {
                                 errors.push(e.clone());
                                 None
@@ -493,21 +572,33 @@ impl<'a> Proc<'a> {
         let mut unit = None;
         if numeric {
             let usrc = rule_source(fnode, &RK::Augment);
-            let unit_source: (Vec<QName>, Vec<QName>) = match self.sav(st, &usrc, &Aspect::Unit, None) {
-                Src::Fact(f) => self.unit_of(f).map(|u| (u.numerator.clone(), u.denominator.clone())).unwrap_or_default(),
-                _ => (vec![], vec![]),
-            };
+            let unit_source: (Vec<QName>, Vec<QName>) =
+                match self.sav(st, &usrc, &Aspect::Unit, None) {
+                    Src::Fact(f) => self
+                        .unit_of(f)
+                        .map(|u| (u.numerator.clone(), u.denominator.clone()))
+                        .unwrap_or_default(),
+                    _ => (vec![], vec![]),
+                };
             let augment = match rules.vals.get(&RK::Augment).and_then(|v| v.first()) {
                 Some(RV::S(s)) => s != "false",
                 _ => true,
             };
-            let unit_source = if augment { unit_source } else { (vec![], vec![]) };
+            let unit_source = if augment {
+                unit_source
+            } else {
+                (vec![], vec![])
+            };
             let mut md: Vec<(Vec<QName>, Vec<QName>)> = Vec::new();
             for k in [RK::MultiplyBy, RK::DivideBy] {
                 let src = rule_source(fnode, &k);
                 if src.is_some() {
                     match self.sav(st, &src, &Aspect::Unit, Some("xbrlfe:missingUnitRule")) {
-                        Src::Fact(f) => md.push(self.unit_of(f).map(|u| (u.numerator.clone(), u.denominator.clone())).unwrap_or_default()),
+                        Src::Fact(f) => md.push(
+                            self.unit_of(f)
+                                .map(|u| (u.numerator.clone(), u.denominator.clone()))
+                                .unwrap_or_default(),
+                        ),
                         Src::Err(e) => {
                             errors.push(e);
                             md.push((vec![], vec![]));
@@ -521,7 +612,12 @@ impl<'a> Proc<'a> {
                             let n = fnode.doc.node(*nid);
                             match self.eval_atomic(Some(st), n, e, Some(self.root_item()))? {
                                 Some(Atomic::QName(q)) => ms.push(xp::cq(&q)),
-                                Some(_) => return Err(crate::eval::err("err:XPTY0004", "measure must be an xs:QName")),
+                                Some(_) => {
+                                    return Err(crate::eval::err(
+                                        "err:XPTY0004",
+                                        "measure must be an xs:QName",
+                                    ))
+                                }
                                 None => {}
                             }
                         }
@@ -529,8 +625,20 @@ impl<'a> Proc<'a> {
                     md.push((ms, vec![]));
                 }
             }
-            let mut mul: Vec<QName> = unit_source.0.iter().chain(md[0].0.iter()).chain(md[1].1.iter()).cloned().collect();
-            let mut div: Vec<QName> = unit_source.1.iter().chain(md[0].1.iter()).chain(md[1].0.iter()).cloned().collect();
+            let mut mul: Vec<QName> = unit_source
+                .0
+                .iter()
+                .chain(md[0].0.iter())
+                .chain(md[1].1.iter())
+                .cloned()
+                .collect();
+            let mut div: Vec<QName> = unit_source
+                .1
+                .iter()
+                .chain(md[0].1.iter())
+                .chain(md[1].0.iter())
+                .cloned()
+                .collect();
             loop {
                 let common = mul.iter().find(|m| div.contains(m)).cloned();
                 match common {
@@ -542,11 +650,18 @@ impl<'a> Proc<'a> {
                 }
             }
             if mul.is_empty() {
-                let has_rules = rules.progs.contains_key(&RK::MultiplyBy) || rules.progs.contains_key(&RK::DivideBy) || rule_source(fnode, &RK::MultiplyBy).is_some() || rule_source(fnode, &RK::DivideBy).is_some();
+                let has_rules = rules.progs.contains_key(&RK::MultiplyBy)
+                    || rules.progs.contains_key(&RK::DivideBy)
+                    || rule_source(fnode, &RK::MultiplyBy).is_some()
+                    || rule_source(fnode, &RK::DivideBy).is_some();
                 if !has_rules {
                     errors.push("xbrlfe:missingUnitRule".into());
                 }
-                mul.push(QName::with_prefix(crossfoot_core::ns::XBRLI, "pure", "xbrli"));
+                mul.push(QName::with_prefix(
+                    crossfoot_core::ns::XBRLI,
+                    "pure",
+                    "xbrli",
+                ));
             }
             unit = Some((mul, div));
         }
@@ -587,7 +702,11 @@ impl<'a> Proc<'a> {
                 }
             }
             for d in dset {
-                let typed = self.dts.concept(&d).map(|c| c.typed_domain.is_some()).unwrap_or(false);
+                let typed = self
+                    .dts
+                    .concept(&d)
+                    .map(|c| c.typed_domain.is_some())
+                    .unwrap_or(false);
                 let rk = RK::Dim(d.clone());
                 let mut val: Option<OutDim> = None;
                 let mut from_rule = false;
@@ -598,7 +717,10 @@ impl<'a> Proc<'a> {
                     }
                     Some(RV::Node(nid)) => {
                         let n = fnode.doc.node(*nid);
-                        val = Some(OutDim::Typed(n.to_xml(), n.string_value().trim().to_string()));
+                        val = Some(OutDim::Typed(
+                            n.to_xml(),
+                            n.string_value().trim().to_string(),
+                        ));
                         from_rule = true;
                     }
                     _ => {}
@@ -611,17 +733,29 @@ impl<'a> Proc<'a> {
                                 let v = self.eval_expr(Some(st), n, e, Some(self.root_item()))?;
                                 match v.as_slice() {
                                     [Item::Node(x)] if x.kind() == XK::Element => {
-                                        val = Some(OutDim::Typed(serialize_node(x), x.string_value().trim().to_string()));
+                                        val = Some(OutDim::Typed(
+                                            serialize_node(x),
+                                            x.string_value().trim().to_string(),
+                                        ));
                                     }
                                     _ => {
-                                        errors.push("xbrlfe:wrongXpathResultForTypedDimensionRule".into());
+                                        errors.push(
+                                            "xbrlfe:wrongXpathResultForTypedDimensionRule".into(),
+                                        );
                                         continue;
                                     }
                                 }
                             } else {
                                 match self.eval_atomic(Some(st), n, e, Some(self.root_item()))? {
-                                    Some(Atomic::QName(q)) => val = Some(OutDim::Explicit(xp::cq(&q))),
-                                    Some(_) => return Err(crate::eval::err("err:XPTY0004", "dimension member must be an xs:QName")),
+                                    Some(Atomic::QName(q)) => {
+                                        val = Some(OutDim::Explicit(xp::cq(&q)))
+                                    }
+                                    Some(_) => {
+                                        return Err(crate::eval::err(
+                                            "err:XPTY0004",
+                                            "dimension member must be an xs:QName",
+                                        ))
+                                    }
                                     None => {}
                                 }
                             }
@@ -632,7 +766,11 @@ impl<'a> Proc<'a> {
                 let mut container_seg = true;
                 if !from_rule {
                     let src = rule_source(fnode, &rk);
-                    let miss = if typed { "xbrlfe:missingSAVForTypedDimensionRule" } else { "xbrlfe:missingSAVForExplicitDimensionRule" };
+                    let miss = if typed {
+                        "xbrlfe:missingSAVForTypedDimensionRule"
+                    } else {
+                        "xbrlfe:missingSAVForExplicitDimensionRule"
+                    };
                     match self.sav(st, &src, &Aspect::Dim(d.clone()), Some(miss)) {
                         Src::Fact(f) => match self.dim_value(f, &d) {
                             Some(DV::Explicit(m, c)) => {
@@ -642,7 +780,8 @@ impl<'a> Proc<'a> {
                             Some(DV::Default(m)) => val = Some(OutDim::Explicit(m)),
                             Some(DV::Typed(canon, fr, c)) => {
                                 let tm = self.inst.node(fr);
-                                let xml = tm.elements().next().map(|e| e.to_xml()).unwrap_or_default();
+                                let xml =
+                                    tm.elements().next().map(|e| e.to_xml()).unwrap_or_default();
                                 val = Some(OutDim::Typed(xml, canon));
                                 container_seg = c == crossfoot_core::DimContainer::Segment;
                             }
@@ -697,7 +836,11 @@ impl<'a> Proc<'a> {
                     for it in self.eval_expr(Some(st), n, e, Some(self.root_item()))? {
                         if let Item::Node(x) = it {
                             if x.kind() == XK::Element {
-                                if dimensional && x.name().map(|q| q.ns_str() == crossfoot_core::ns::XBRLDI).unwrap_or(false) {
+                                if dimensional
+                                    && x.name()
+                                        .map(|q| q.ns_str() == crossfoot_core::ns::XBRLDI)
+                                        .unwrap_or(false)
+                                {
                                     errors.push("xbrlfe:badSubsequentOCCValue".into());
                                 }
                                 rule_frags.push(serialize_node(&x));
@@ -713,7 +856,9 @@ impl<'a> Proc<'a> {
                         let nodes = if dimensional {
                             self.non_dim_nodes(f, is_seg)
                         } else {
-                            self.container_node(f, is_seg).map(|c| c.elements().collect()).unwrap_or_default()
+                            self.container_node(f, is_seg)
+                                .map(|c| c.elements().collect())
+                                .unwrap_or_default()
                         };
                         for n in nodes {
                             out.push(n.to_xml());
@@ -739,7 +884,14 @@ impl<'a> Proc<'a> {
         let v = self.eval_expr(Some(st), fnode, vexpr, None)?;
         let v = atomize(&v)?;
         if v.len() > 1 {
-            self.error("xbrlfe:nonSingletonOutputValue", format!("formula {} value is a sequence of {} items", self.res_label(vs.res), v.len()));
+            self.error(
+                "xbrlfe:nonSingletonOutputValue",
+                format!(
+                    "formula {} value is a sequence of {} items",
+                    self.res_label(vs.res),
+                    v.len()
+                ),
+            );
             return Ok(None);
         }
         let mut of = OutFact {
@@ -756,7 +908,6 @@ impl<'a> Proc<'a> {
             decimals: None,
             precision: None,
             qname_value: None,
-            dimensional,
         };
         let is_fraction = cdef.map(|c| c.is_fraction).unwrap_or(false);
         if let Some(x) = v.into_iter().next() {
@@ -776,7 +927,11 @@ impl<'a> Proc<'a> {
                     of.precision = Some(fmt_acc(p));
                 }
             }
-            of.num = if x.is_numeric() { Some(x.to_f64()) } else { None };
+            of.num = if x.is_numeric() {
+                Some(x.to_f64())
+            } else {
+                None
+            };
             of.value = Some(format_value(&x, decimals, precision));
             if let Atomic::QName(q) = &x {
                 of.qname_value = Some(xp::cq(q));
@@ -796,13 +951,21 @@ impl<'a> Proc<'a> {
             let abs = n.att("absoluteAcceptanceRadius");
             let prop = n.att("proportionalAcceptanceRadius");
             let strict = n.att("strict").map(|v| v.trim() == "true").unwrap_or(false);
-            let numeric = self.dts.concept(&of.concept).map(|c| c.is_numeric).unwrap_or(false);
+            let numeric = self
+                .dts
+                .concept(&of.concept)
+                .map(|c| c.is_numeric)
+                .unwrap_or(false);
             let nil = of.value.is_none();
             let dprec = out_inferred_precision(of);
             if numeric && !nil && dprec == 0.0 && abs.is_none() && prop.is_none() {
                 continue;
             }
-            let matched: Vec<usize> = (0..self.facts.len()).filter(|&f| !self.facts[f].nil && !self.facts[f].tuple && self.out_matches(of, f, numeric)).collect();
+            let matched: Vec<usize> = (0..self.facts.len())
+                .filter(|&f| {
+                    !self.facts[f].nil && !self.facts[f].tuple && self.out_matches(of, f, numeric)
+                })
+                .collect();
             let mut sat: Option<bool> = if matched.is_empty() {
                 if strict {
                     Some(nil)
@@ -820,7 +983,14 @@ impl<'a> Proc<'a> {
                 }
                 if numeric {
                     let fp = self.inferred_precision(f).unwrap_or(0.0);
-                    let fv: f64 = self.fact_of(f).value.as_deref().unwrap_or("0").trim().parse().unwrap_or(f64::NAN);
+                    let fv: f64 = self
+                        .fact_of(f)
+                        .value
+                        .as_deref()
+                        .unwrap_or("0")
+                        .trim()
+                        .parse()
+                        .unwrap_or(f64::NAN);
                     let dv = of.num.unwrap_or(f64::NAN);
                     if fp == 0.0 && abs.is_none() && prop.is_none() {
                         sat = None;
@@ -829,13 +999,19 @@ impl<'a> Proc<'a> {
                     if abs.is_some() || prop.is_some() {
                         let expr = abs.or(prop).unwrap();
                         let cst = self.consis_state(*ca);
-                        let r = self.eval_expr(Some(&cst), n, expr, Some(Item::double(dv))).ok().and_then(|v| atomize(&v).ok()).and_then(|v| v.into_iter().next()).map(|a| a.to_f64());
+                        let r = self
+                            .eval_expr(Some(&cst), n, expr, Some(Item::double(dv)))
+                            .ok()
+                            .and_then(|v| atomize(&v).ok())
+                            .and_then(|v| v.into_iter().next())
+                            .map(|a| a.to_f64());
                         match r {
                             Some(mut acc) => {
                                 if prop.is_some() && abs.is_none() {
                                     acc *= dv;
                                 }
-                                sat = Some((dv - fv).abs() <= acc.abs() + 1e-12 * acc.abs().max(1.0));
+                                sat =
+                                    Some((dv - fv).abs() <= acc.abs() + 1e-12 * acc.abs().max(1.0));
                             }
                             None => sat = None,
                         }
@@ -847,7 +1023,11 @@ impl<'a> Proc<'a> {
                     }
                 } else {
                     let fv = self.fact_of(f).value.clone().unwrap_or_default();
-                    if crossfoot_core::canonical::normalize_text(&fv) != crossfoot_core::canonical::normalize_text(of.value.as_deref().unwrap_or("")) {
+                    if crossfoot_core::canonical::normalize_text(&fv)
+                        != crossfoot_core::canonical::normalize_text(
+                            of.value.as_deref().unwrap_or(""),
+                        )
+                    {
                         sat = Some(false);
                     }
                 }
@@ -876,9 +1056,16 @@ impl<'a> Proc<'a> {
             if self.model.endpoint_res(&r.from) != Some(ca) {
                 continue;
             }
-            let Some(t) = self.model.endpoint_res(&r.to) else { continue };
+            let Some(t) = self.model.endpoint_res(&r.to) else {
+                continue;
+            };
             let arc = self.dts.arc_node(rid);
-            let Some(name) = arc.att("name").and_then(|n| xp::resolve_qname_nodefault(arc, n)) else { continue };
+            let Some(name) = arc
+                .att("name")
+                .and_then(|n| xp::resolve_qname_nodefault(arc, n))
+            else {
+                continue;
+            };
             if !g.contains_key(&xp::xq(&name)) {
                 g.insert(xp::xq(&name), names.len());
                 names.push(name);
@@ -895,7 +1082,10 @@ impl<'a> Proc<'a> {
         }
         EvalState {
             vsi: 2_000_000 + ca.0 as usize,
-            scope: std::rc::Rc::new(crate::eval::Scope { globals: std::rc::Rc::new(g), names }),
+            scope: std::rc::Rc::new(crate::eval::Scope {
+                globals: std::rc::Rc::new(g),
+                names,
+            }),
             vals,
             bindings: vec![],
             uaf: HashMap::new(),
@@ -912,15 +1102,24 @@ impl<'a> Proc<'a> {
         if fi.concept != of.concept {
             return false;
         }
-        let Some(ctx) = self.ctx_of(f) else { return false };
-        if &*ctx.entity_scheme != of.scheme || ctx.entity_id.trim() != of.ident {
+        let Some(ctx) = self.ctx_of(f) else {
+            return false;
+        };
+        if *ctx.entity_scheme != *of.scheme || ctx.entity_id.trim() != of.ident {
             return false;
         }
         let pe = match (&ctx.period, &of.period) {
             (Period::Forever, OutPeriod::Forever) => true,
-            (Period::Instant(i), OutPeriod::Instant(s)) => XDateTime::parse(s, true).map(|x| x.secs == i.secs).unwrap_or(false),
+            (Period::Instant(i), OutPeriod::Instant(s)) => XDateTime::parse(s, true)
+                .map(|x| x.secs == i.secs)
+                .unwrap_or(false),
             (Period::Duration { start, end }, OutPeriod::Duration(s, e)) => {
-                XDateTime::parse(s, false).map(|x| x.secs == start.secs).unwrap_or(false) && XDateTime::parse(e, true).map(|x| x.secs == end.secs).unwrap_or(false)
+                XDateTime::parse(s, false)
+                    .map(|x| x.secs == start.secs)
+                    .unwrap_or(false)
+                    && XDateTime::parse(e, true)
+                        .map(|x| x.secs == end.secs)
+                        .unwrap_or(false)
             }
             _ => false,
         };
@@ -928,7 +1127,9 @@ impl<'a> Proc<'a> {
             return false;
         }
         if numeric {
-            let Some(u) = self.unit_of(f) else { return false };
+            let Some(u) = self.unit_of(f) else {
+                return false;
+            };
             let Some((m, d)) = &of.unit else { return false };
             let mut a = u.numerator.clone();
             let mut b = m.clone();
@@ -946,11 +1147,20 @@ impl<'a> Proc<'a> {
         let mut fd: BTreeMap<QName, OutDim> = BTreeMap::new();
         for dv in &ctx.dims {
             match dv {
-                crossfoot_core::DimValue::Explicit { dimension, member, .. } => {
+                crossfoot_core::DimValue::Explicit {
+                    dimension, member, ..
+                } => {
                     fd.insert(dimension.clone(), OutDim::Explicit(member.clone()));
                 }
-                crossfoot_core::DimValue::Typed { dimension, canonical, .. } => {
-                    fd.insert(dimension.clone(), OutDim::Typed(String::new(), canonical.clone()));
+                crossfoot_core::DimValue::Typed {
+                    dimension,
+                    canonical,
+                    ..
+                } => {
+                    fd.insert(
+                        dimension.clone(),
+                        OutDim::Typed(String::new(), canonical.clone()),
+                    );
                 }
             }
         }
@@ -988,7 +1198,11 @@ fn round_sig(v: f64, p: f64) -> f64 {
 
 pub fn out_inferred_precision(of: &OutFact) -> f64 {
     if let Some(p) = &of.precision {
-        return if p == "INF" { f64::INFINITY } else { p.parse().unwrap_or(0.0) };
+        return if p == "INF" {
+            f64::INFINITY
+        } else {
+            p.parse().unwrap_or(0.0)
+        };
     }
     if let Some(d) = &of.decimals {
         if d == "INF" {
@@ -1008,7 +1222,11 @@ fn format_value(x: &Atomic, decimals: Option<f64>, precision: Option<f64>) -> St
     match x {
         Atomic::Double(_) | Atomic::Float(_) => {
             let f = x.to_f64();
-            if f.is_nan() || f.is_infinite() || matches!(precision, Some(p) if p == 0.0 || p.is_infinite()) || matches!(decimals, Some(d) if d.is_infinite()) {
+            if f.is_nan()
+                || f.is_infinite()
+                || matches!(precision, Some(p) if p == 0.0 || p.is_infinite())
+                || matches!(decimals, Some(d) if d.is_infinite())
+            {
                 return shortest(f);
             }
             if let Some(d) = decimals {
@@ -1029,7 +1247,9 @@ fn format_value(x: &Atomic, decimals: Option<f64>, precision: Option<f64>) -> St
             shortest(f)
         }
         Atomic::Decimal(dv) => {
-            if matches!(precision, Some(p) if p == 0.0 || p.is_infinite()) || matches!(decimals, Some(d) if d.is_infinite()) {
+            if matches!(precision, Some(p) if p == 0.0 || p.is_infinite())
+                || matches!(decimals, Some(d) if d.is_infinite())
+            {
                 return dv.to_string();
             }
             if let Some(d) = decimals {
@@ -1043,7 +1263,9 @@ fn format_value(x: &Atomic, decimals: Option<f64>, precision: Option<f64>) -> St
                 let lg = if a != 0.0 { a.log10() } else { 0.0 };
                 let digits = p as i64 - lg as i64 - if a >= 1.0 { 1 } else { 0 };
                 if digits >= 0 {
-                    return dv.round_to_scale(digits as u32).to_string_fixed(digits as usize);
+                    return dv
+                        .round_to_scale(digits as u32)
+                        .to_string_fixed(digits as usize);
                 }
             }
             dv.to_string()
@@ -1114,7 +1336,11 @@ fn ser(n: &NodeRef, out: &mut String, top: bool) {
             let name = n.name().map(|q| q.lexical()).unwrap_or_default();
             out.push('<');
             out.push_str(&name);
-            let decls = if top { n.in_scope_namespaces() } else { n.data().ns_decls.clone() };
+            let decls = if top {
+                n.in_scope_namespaces()
+            } else {
+                n.data().ns_decls.clone()
+            };
             for (p, u) in decls {
                 if &*p == "xml" {
                     continue;
@@ -1126,7 +1352,11 @@ fn ser(n: &NodeRef, out: &mut String, top: bool) {
                 }
             }
             for a in n.attributes() {
-                out.push_str(&format!(" {}=\"{}\"", a.name().map(|q| q.lexical()).unwrap_or_default(), esc(&a.string_value(), true)));
+                out.push_str(&format!(
+                    " {}=\"{}\"",
+                    a.name().map(|q| q.lexical()).unwrap_or_default(),
+                    esc(&a.string_value(), true)
+                ));
             }
             let ch: Vec<NodeRef> = n.children().collect();
             if ch.is_empty() {
@@ -1153,18 +1383,22 @@ pub fn serialize(p: &Proc<'_>, facts: &[OutFact]) -> String {
         ("xbrldi".into(), crossfoot_core::ns::XBRLDI.into()),
         ("xsi".into(), crossfoot_core::ns::XSI.into()),
     ];
-    let mut pfx = |ns: &str, hint: &str, prefixes: &mut Vec<(String, String)>| -> String {
+    let pfx = |ns: &str, hint: &str, prefixes: &mut Vec<(String, String)>| -> String {
         if let Some((p, _)) = prefixes.iter().find(|(_, u)| u == ns) {
             return p.clone();
         }
-        let mut cand = if hint.is_empty() || prefixes.iter().any(|(p, _)| p == hint) { format!("ns{}", prefixes.len()) } else { hint.to_string() };
+        let mut cand = if hint.is_empty() || prefixes.iter().any(|(p, _)| p == hint) {
+            format!("ns{}", prefixes.len())
+        } else {
+            hint.to_string()
+        };
         while prefixes.iter().any(|(p, _)| *p == cand) {
             cand.push('x');
         }
         prefixes.push((cand.clone(), ns.to_string()));
         cand
     };
-    let mut q = |qn: &QName, prefixes: &mut Vec<(String, String)>| -> String {
+    let q = |qn: &QName, prefixes: &mut Vec<(String, String)>| -> String {
         if qn.ns.is_empty() {
             return qn.local.to_string();
         }
@@ -1176,18 +1410,27 @@ pub fn serialize(p: &Proc<'_>, facts: &[OutFact]) -> String {
         body.push_str(&format!("<xbrli:context id=\"{}\"><xbrli:entity><xbrli:identifier scheme=\"{}\">{}</xbrli:identifier>", cid, esc(&f.scheme, true), esc(&f.ident, false)));
         let seg_dims: Vec<_> = f.dims.iter().filter(|(_, (_, s))| *s).collect();
         let scen_dims: Vec<_> = f.dims.iter().filter(|(_, (_, s))| !*s).collect();
-        let mut container = |dims: &Vec<(&QName, &(OutDim, bool))>, frags: &Vec<String>, prefixes: &mut Vec<(String, String)>| -> String {
+        let container = |dims: &Vec<(&QName, &(OutDim, bool))>,
+                         frags: &Vec<String>,
+                         prefixes: &mut Vec<(String, String)>|
+         -> String {
             let mut s = String::new();
             for (d, (v, _)) in dims {
                 match v {
                     OutDim::Explicit(m) => {
                         let dq = q(d, prefixes);
                         let mq = q(m, prefixes);
-                        s.push_str(&format!("<xbrldi:explicitMember dimension=\"{}\">{}</xbrldi:explicitMember>", dq, mq));
+                        s.push_str(&format!(
+                            "<xbrldi:explicitMember dimension=\"{}\">{}</xbrldi:explicitMember>",
+                            dq, mq
+                        ));
                     }
                     OutDim::Typed(xml, _) => {
                         let dq = q(d, prefixes);
-                        s.push_str(&format!("<xbrldi:typedMember dimension=\"{}\">{}</xbrldi:typedMember>", dq, xml));
+                        s.push_str(&format!(
+                            "<xbrldi:typedMember dimension=\"{}\">{}</xbrldi:typedMember>",
+                            dq, xml
+                        ));
                     }
                 }
             }
@@ -1202,8 +1445,13 @@ pub fn serialize(p: &Proc<'_>, facts: &[OutFact]) -> String {
         }
         body.push_str("</xbrli:entity><xbrli:period>");
         match &f.period {
-            OutPeriod::Instant(s) => body.push_str(&format!("<xbrli:instant>{}</xbrli:instant>", s)),
-            OutPeriod::Duration(s, e) => body.push_str(&format!("<xbrli:startDate>{}</xbrli:startDate><xbrli:endDate>{}</xbrli:endDate>", s, e)),
+            OutPeriod::Instant(s) => {
+                body.push_str(&format!("<xbrli:instant>{}</xbrli:instant>", s))
+            }
+            OutPeriod::Duration(s, e) => body.push_str(&format!(
+                "<xbrli:startDate>{}</xbrli:startDate><xbrli:endDate>{}</xbrli:endDate>",
+                s, e
+            )),
             OutPeriod::Forever => body.push_str("<xbrli:forever/>"),
         }
         body.push_str("</xbrli:period>");
@@ -1216,7 +1464,11 @@ pub fn serialize(p: &Proc<'_>, facts: &[OutFact]) -> String {
         if let Some((m, d)) = &f.unit {
             let uid = format!("u{}", i + 1);
             body.push_str(&format!("<xbrli:unit id=\"{}\">", uid));
-            let ms = |v: &Vec<QName>, prefixes: &mut Vec<(String, String)>| -> String { v.iter().map(|x| format!("<xbrli:measure>{}</xbrli:measure>", q(x, prefixes))).collect() };
+            let ms = |v: &Vec<QName>, prefixes: &mut Vec<(String, String)>| -> String {
+                v.iter()
+                    .map(|x| format!("<xbrli:measure>{}</xbrli:measure>", q(x, prefixes)))
+                    .collect()
+            };
             if d.is_empty() {
                 let s = ms(m, &mut prefixes);
                 body.push_str(&s);
@@ -1252,7 +1504,10 @@ pub fn serialize(p: &Proc<'_>, facts: &[OutFact]) -> String {
     }
     out.push('>');
     for s in &p.inst.schema_refs {
-        out.push_str(&format!("<link:schemaRef xlink:type=\"simple\" xlink:href=\"{}\"/>", esc(s, true)));
+        out.push_str(&format!(
+            "<link:schemaRef xlink:type=\"simple\" xlink:href=\"{}\"/>",
+            esc(s, true)
+        ));
     }
     out.push_str(&body);
     out.push_str("</xbrli:xbrl>\n");

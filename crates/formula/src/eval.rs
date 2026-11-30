@@ -182,16 +182,39 @@ impl<'a> Proc<'a> {
                 concept: f.concept.clone(),
                 tuple: f.kind == FactKind::Tuple,
                 nil: f.is_nil,
-                ctx: f.context.as_ref().and_then(|c| inst.contexts.get_index_of(c)),
+                ctx: f
+                    .context
+                    .as_ref()
+                    .and_then(|c| inst.contexts.get_index_of(c)),
                 unit: f.unit.as_ref().and_then(|u| inst.units.get_index_of(u)),
                 parent_x,
             });
         }
-        let ctx_x = inst.contexts.values().map(|c| c.node.filter(|f| f.doc == 0).map(|f| map[f.node.0 as usize]).unwrap_or(xp::NONE)).collect();
-        let unit_x = inst.units.values().map(|c| c.node.filter(|f| f.doc == 0).map(|f| map[f.node.0 as usize]).unwrap_or(xp::NONE)).collect();
+        let ctx_x = inst
+            .contexts
+            .values()
+            .map(|c| {
+                c.node
+                    .filter(|f| f.doc == 0)
+                    .map(|f| map[f.node.0 as usize])
+                    .unwrap_or(xp::NONE)
+            })
+            .collect();
+        let unit_x = inst
+            .units
+            .values()
+            .map(|c| {
+                c.node
+                    .filter(|f| f.doc == 0)
+                    .map(|f| map[f.node.0 as usize])
+                    .unwrap_or(xp::NONE)
+            })
+            .collect();
         let mut dim_defaults = HashMap::new();
         for (_, r) in dts.relationships(crossfoot_core::arcrole::DIMENSION_DEFAULT, None) {
-            if let (crossfoot_core::Endpoint::Concept(d), crossfoot_core::Endpoint::Concept(m)) = (&r.from, &r.to) {
+            if let (crossfoot_core::Endpoint::Concept(d), crossfoot_core::Endpoint::Concept(m)) =
+                (&r.from, &r.to)
+            {
                 dim_defaults.insert(d.clone(), m.clone());
             }
         }
@@ -217,10 +240,16 @@ impl<'a> Proc<'a> {
                 if let Some(name) = &n.name {
                     if n.kind == xt::NodeKind::Element {
                         let ns = name.ns_str();
-                        if (ns == crossfoot_core::ns::XBRLI && &*name.local == "measure") || (ns == crossfoot_core::ns::XBRLDI && &*name.local == "explicitMember") {
+                        if (ns == crossfoot_core::ns::XBRLI && &*name.local == "measure")
+                            || (ns == crossfoot_core::ns::XBRLDI
+                                && &*name.local == "explicitMember")
+                        {
                             types.insert(i as u32, AT::QName);
                         }
-                    } else if n.kind == xt::NodeKind::Attribute && &*name.local == "dimension" && name.ns_str().is_empty() {
+                    } else if n.kind == xt::NodeKind::Attribute
+                        && &*name.local == "dimension"
+                        && name.ns_str().is_empty()
+                    {
                         let p = n.parent as usize;
                         if let Some(pn) = tree.nodes.get(p).and_then(|x| x.name.as_ref()) {
                             if pn.ns_str() == crossfoot_core::ns::XBRLDI {
@@ -277,7 +306,10 @@ impl<'a> Proc<'a> {
             fns: Rc::new(fns),
             fn_defs,
             params: RefCell::new(HashMap::new()),
-            param_scope: Rc::new(Scope { globals: Rc::new(pg), names }),
+            param_scope: Rc::new(Scope {
+                globals: Rc::new(pg),
+                names,
+            }),
             diags: RefCell::new(Vec::new()),
             results: RefCell::new(Vec::new()),
             out: RefCell::new(Vec::new()),
@@ -307,7 +339,10 @@ impl<'a> Proc<'a> {
 
     pub fn res_label(&self, r: ResourceId) -> String {
         let res = self.dts.resource(r);
-        res.id.as_deref().map(|s| s.to_string()).unwrap_or_else(|| res.xlabel.to_string())
+        res.id
+            .as_deref()
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| res.xlabel.to_string())
     }
 
     pub fn fact_item(&self, f: usize) -> Item {
@@ -323,14 +358,28 @@ impl<'a> Proc<'a> {
 
     pub fn root_item(&self) -> Item {
         let root = self.tree.root();
-        let el = root.children().find(|c| c.kind() == xt::NodeKind::Element).unwrap_or(root);
+        let el = root
+            .children()
+            .find(|c| c.kind() == xt::NodeKind::Element)
+            .unwrap_or(root);
         Item::Node(el)
     }
 
     // ---------------------------------------------------------------- XPath plumbing
 
-    pub fn compile_in(&self, scope_id: usize, scope: &Scope, node: Node<'_>, expr: &str) -> XResult<Rc<XPath>> {
-        let key = (scope_id, node.doc as *const _ as usize, node.id.0, expr.to_string());
+    pub fn compile_in(
+        &self,
+        scope_id: usize,
+        scope: &Scope,
+        node: Node<'_>,
+        expr: &str,
+    ) -> XResult<Rc<XPath>> {
+        let key = (
+            scope_id,
+            node.doc as *const _ as usize,
+            node.id.0,
+            expr.to_string(),
+        );
         if let Some(x) = self.cache.borrow().get(&key) {
             return Ok(x.clone());
         }
@@ -342,7 +391,13 @@ impl<'a> Proc<'a> {
 
     /// Evaluate an expression on a resource node in the scope of the current evaluation state
     /// (or the parameter scope when `st` is `None`).
-    pub fn eval_expr(&self, st: Option<&EvalState>, node: Node<'_>, expr: &str, item: Option<Item>) -> XResult<Seq> {
+    pub fn eval_expr(
+        &self,
+        st: Option<&EvalState>,
+        node: Node<'_>,
+        expr: &str,
+        item: Option<Item>,
+    ) -> XResult<Seq> {
         let (sid, scope) = match st {
             Some(s) => (s.vsi + 1, s.scope.clone()),
             None => (0, self.param_scope.clone()),
@@ -361,17 +416,26 @@ impl<'a> Proc<'a> {
         ctx.ext = self.ext.borrow().clone();
         match st {
             Some(s) => {
-                ctx.globals = s.vals.iter().map(|v| match v {
-                    Some(v) => GlobalSlot::Done(v.clone()),
-                    None => GlobalSlot::Pending,
-                }).collect();
+                ctx.globals = s
+                    .vals
+                    .iter()
+                    .map(|v| match v {
+                        Some(v) => GlobalSlot::Done(v.clone()),
+                        None => GlobalSlot::Pending,
+                    })
+                    .collect();
             }
             None => {
                 let params = self.params.borrow();
-                ctx.globals = self.param_scope.names.iter().map(|n| match params.get(n) {
-                    Some(v) => GlobalSlot::Done(v.clone()),
-                    None => GlobalSlot::Pending,
-                }).collect();
+                ctx.globals = self
+                    .param_scope
+                    .names
+                    .iter()
+                    .map(|n| match params.get(n) {
+                        Some(v) => GlobalSlot::Done(v.clone()),
+                        None => GlobalSlot::Pending,
+                    })
+                    .collect();
             }
         }
         let prev = self.cur.get();
@@ -394,28 +458,56 @@ impl<'a> Proc<'a> {
         }
     }
 
-    pub fn eval_bool(&self, st: Option<&EvalState>, node: Node<'_>, expr: &str, item: Option<Item>) -> XResult<bool> {
+    pub fn eval_bool(
+        &self,
+        st: Option<&EvalState>,
+        node: Node<'_>,
+        expr: &str,
+        item: Option<Item>,
+    ) -> XResult<bool> {
         let v = self.eval_expr(st, node, expr, item)?;
         crossfoot_xpath::xpath::eval::ebv_seq(&v)
     }
 
-    pub fn eval_atomic(&self, st: Option<&EvalState>, node: Node<'_>, expr: &str, item: Option<Item>) -> XResult<Option<Atomic>> {
+    pub fn eval_atomic(
+        &self,
+        st: Option<&EvalState>,
+        node: Node<'_>,
+        expr: &str,
+        item: Option<Item>,
+    ) -> XResult<Option<Atomic>> {
         let v = self.eval_expr(st, node, expr, item)?;
         let a = crossfoot_xpath::xpath::eval::atomize(&v)?;
         Ok(a.into_iter().next())
     }
 
-    pub fn eval_qname(&self, st: Option<&EvalState>, node: Node<'_>, expr: &str, item: Option<Item>) -> XResult<Option<QName>> {
+    pub fn eval_qname(
+        &self,
+        st: Option<&EvalState>,
+        node: Node<'_>,
+        expr: &str,
+        item: Option<Item>,
+    ) -> XResult<Option<QName>> {
         match self.eval_atomic(st, node, expr, item)? {
             Some(Atomic::QName(q)) => Ok(Some(xp::cq(&q))),
-            Some(Atomic::Untyped(s)) | Some(Atomic::String(s, _)) => Ok(xp::resolve_qname(node, &s)),
+            Some(Atomic::Untyped(s)) | Some(Atomic::String(s, _)) => {
+                Ok(xp::resolve_qname(node, &s))
+            }
             Some(_) => Err(XError::new("XPTY0004", "expected an xs:QName")),
             None => Ok(None),
         }
     }
 
-    pub fn eval_string(&self, st: Option<&EvalState>, node: Node<'_>, expr: &str, item: Option<Item>) -> XResult<Option<String>> {
-        Ok(self.eval_atomic(st, node, expr, item)?.map(|a| a.to_string_owned()))
+    pub fn eval_string(
+        &self,
+        st: Option<&EvalState>,
+        node: Node<'_>,
+        expr: &str,
+        item: Option<Item>,
+    ) -> XResult<Option<String>> {
+        Ok(self
+            .eval_atomic(st, node, expr, item)?
+            .map(|a| a.to_string_owned()))
     }
 
     // ---------------------------------------------------------------- run
@@ -440,7 +532,9 @@ impl<'a> Proc<'a> {
                 let node = self.res_node(p.res);
                 let refs = crate::deps::var_refs(node);
                 let params = self.params.borrow();
-                let ready = refs.iter().all(|r| params.contains_key(r) || !self.model.params.iter().any(|q| &q.name == r));
+                let ready = refs.iter().all(|r| {
+                    params.contains_key(r) || !self.model.params.iter().any(|q| &q.name == r)
+                });
                 drop(params);
                 if !ready {
                     still.push(i);
@@ -460,30 +554,44 @@ impl<'a> Proc<'a> {
                     },
                     None => {
                         if p.required {
-                            self.error("xbrlve:missingParameterValue", format!("parameter {} requires a value", p.name.clark()));
+                            self.error(
+                                "xbrlve:missingParameterValue",
+                                format!("parameter {} requires a value", p.name.clark()),
+                            );
                         }
                         continue;
                     }
                 };
                 let v = match &p.as_type {
-                    Some(t) if &*t.ns == crossfoot_xpath::xdm::atomic::XS => match AT::from_local(&t.local) {
-                        Some(at) => {
-                            let mut out = Vec::new();
-                            let mut bad = false;
-                            for a in crossfoot_xpath::xpath::eval::atomize(&v).unwrap_or_default() {
-                                match crossfoot_xpath::xdm::atomic::cast(&a, at, None) {
-                                    Ok(c) => out.push(Item::Atomic(c)),
-                                    Err(_) => bad = true,
+                    Some(t) if &*t.ns == crossfoot_xpath::xdm::atomic::XS => {
+                        match AT::from_local(&t.local) {
+                            Some(at) => {
+                                let mut out = Vec::new();
+                                let mut bad = false;
+                                for a in
+                                    crossfoot_xpath::xpath::eval::atomize(&v).unwrap_or_default()
+                                {
+                                    match crossfoot_xpath::xdm::atomic::cast(&a, at, None) {
+                                        Ok(c) => out.push(Item::Atomic(c)),
+                                        Err(_) => bad = true,
+                                    }
                                 }
+                                if bad {
+                                    self.error(
+                                        "xbrlve:parameterTypeMismatch",
+                                        format!(
+                                            "parameter {} is not of type {}",
+                                            p.name.clark(),
+                                            t.lexical()
+                                        ),
+                                    );
+                                    continue;
+                                }
+                                out
                             }
-                            if bad {
-                                self.error("xbrlve:parameterTypeMismatch", format!("parameter {} is not of type {}", p.name.clark(), t.lexical()));
-                                continue;
-                            }
-                            out
+                            None => v,
                         }
-                        None => v,
-                    },
+                    }
                     _ => v,
                 };
                 self.params.borrow_mut().insert(p.name.clone(), Rc::new(v));
@@ -491,7 +599,13 @@ impl<'a> Proc<'a> {
             pending = still;
         }
         for i in pending {
-            self.error("xbrlve:parameterCyclicDependencies", format!("parameter {} has cyclic dependencies", self.model.params[i].name.clark()));
+            self.error(
+                "xbrlve:parameterCyclicDependencies",
+                format!(
+                    "parameter {} has cyclic dependencies",
+                    self.model.params[i].name.clark()
+                ),
+            );
         }
     }
 
@@ -521,7 +635,12 @@ impl<'a> Proc<'a> {
                 }
             }
             for va in &vs.vars {
-                if self.dts.resource(va.target).element.is(NS_VARIABLE, "parameter") {
+                if self
+                    .dts
+                    .resource(va.target)
+                    .element
+                    .is(NS_VARIABLE, "parameter")
+                {
                     if let Some(v) = self.param_value(va.target) {
                         vals[g[&xp::xq(&va.name)]] = Some(v);
                     }
@@ -537,15 +656,26 @@ impl<'a> Proc<'a> {
         }
         // assertion test expression variables for messages
         let node = self.res_node(vs.res);
-        for (ns, kind) in [("http://xbrl.org/2008/assertion/value", SetKind::Value), ("http://xbrl.org/2008/assertion/existence", SetKind::Existence)] {
+        for (ns, kind) in [
+            ("http://xbrl.org/2008/assertion/value", SetKind::Value),
+            (
+                "http://xbrl.org/2008/assertion/existence",
+                SetKind::Existence,
+            ),
+        ] {
             let q = QName::new(ns, "test-expression");
             if vs.kind == kind && !g.contains_key(&xp::xq(&q)) {
                 g.insert(xp::xq(&q), names.len());
                 names.push(q);
-                vals.push(Some(Rc::new(vec![Item::str(node.att("test").unwrap_or(""))])));
+                vals.push(Some(Rc::new(vec![Item::str(
+                    node.att("test").unwrap_or(""),
+                )])));
             }
         }
-        let scope = Rc::new(Scope { globals: Rc::new(g), names });
+        let scope = Rc::new(Scope {
+            globals: Rc::new(g),
+            names,
+        });
         let order = match crate::deps::order_vars(&self.model, self.dts, vs) {
             Some(o) => o,
             None => return,
@@ -566,7 +696,12 @@ impl<'a> Proc<'a> {
         if let Err(e) = r {
             self.xerror(&e, &format!("variable set {}", self.res_label(vs.res)));
             if vs.kind != SetKind::Formula {
-                self.results.borrow_mut().push((vs.res, st.sat, st.unsat, std::mem::take(&mut st.messages)));
+                self.results.borrow_mut().push((
+                    vs.res,
+                    st.sat,
+                    st.unsat,
+                    std::mem::take(&mut st.messages),
+                ));
             }
             return;
         }
@@ -576,7 +711,12 @@ impl<'a> Proc<'a> {
                 let result = match node.att("test") {
                     Some(t) => {
                         st.bindings.clear();
-                        match self.eval_bool(Some(&st), node, t, Some(Item::int(st.exist_count as i128))) {
+                        match self.eval_bool(
+                            Some(&st),
+                            node,
+                            t,
+                            Some(Item::int(st.exist_count as i128)),
+                        ) {
                             Ok(b) => b,
                             Err(e) => {
                                 self.xerror(&e, "existence assertion test");
@@ -592,10 +732,20 @@ impl<'a> Proc<'a> {
                 } else {
                     st.unsat += 1;
                 }
-                self.results.borrow_mut().push((vs.res, st.sat, st.unsat, std::mem::take(&mut st.messages)));
+                self.results.borrow_mut().push((
+                    vs.res,
+                    st.sat,
+                    st.unsat,
+                    std::mem::take(&mut st.messages),
+                ));
             }
             SetKind::Value => {
-                self.results.borrow_mut().push((vs.res, st.sat, st.unsat, std::mem::take(&mut st.messages)));
+                self.results.borrow_mut().push((
+                    vs.res,
+                    st.sat,
+                    st.unsat,
+                    std::mem::take(&mut st.messages),
+                ));
             }
             SetKind::Formula => {}
         }
@@ -615,7 +765,10 @@ impl<'a> Proc<'a> {
             slot,
             kind: VKind::Param,
             res: va.target,
-            bind_seq: node.att("bindAsSequence").map(|v| v.trim() == "true").unwrap_or(false),
+            bind_seq: node
+                .att("bindAsSequence")
+                .map(|v| v.trim() == "true")
+                .unwrap_or(false),
             fallback: false,
             defined: HashSet::new(),
             covered: HashSet::new(),
@@ -682,7 +835,7 @@ impl<'a> Proc<'a> {
                     aspects.sort();
                     for a in aspects {
                         let cur = st.uaf.get(&a).cloned();
-                        if cur.clone().flatten().is_none() {
+                        if cur.flatten().is_none() {
                             contributed.push((a.clone(), cur));
                             let v = if b.covered.contains(&a) { None } else { b.fact };
                             st.uaf.insert(a, v);
@@ -708,12 +861,25 @@ impl<'a> Proc<'a> {
         Ok(())
     }
 
-    fn bind_fact_var(&self, st: &mut EvalState, vb: &mut VB, node: Node<'_>) -> XResult<Vec<Yield>> {
+    fn bind_fact_var(
+        &self,
+        st: &mut EvalState,
+        vb: &mut VB,
+        node: Node<'_>,
+    ) -> XResult<Vec<Yield>> {
         let vs = &self.model.var_sets[st.vsi];
         vb.defined = model_aspects(vs.dimensional).into_iter().collect();
-        let nils = node.att("nils").map(|v| v.trim() == "true").unwrap_or(false);
-        let matches = node.att("matches").map(|v| v.trim() == "true").unwrap_or(false);
-        let mut facts: Vec<usize> = (0..self.facts.len()).filter(|&f| nils || !self.facts[f].nil).collect();
+        let nils = node
+            .att("nils")
+            .map(|v| v.trim() == "true")
+            .unwrap_or(false);
+        let matches = node
+            .att("matches")
+            .map(|v| v.trim() == "true")
+            .unwrap_or(false);
+        let mut facts: Vec<usize> = (0..self.facts.len())
+            .filter(|&f| nils || !self.facts[f].nil)
+            .collect();
         let groups = vs.group_filters.clone();
         facts = self.filter_facts(st, vb, facts, &groups, crate::filters::FType::Group)?;
         vb.covered.clear();
@@ -729,11 +895,21 @@ impl<'a> Proc<'a> {
         self.cover_aspect_cover_dims(vb, &farcs);
         let fallback = node.att("fallbackValue");
         let mut consider_fallback = fallback.is_some();
-        if vs.implicit && st.bindings.iter().any(|b| b.kind == VKind::Fact && !b.fallback) {
+        if vs.implicit
+            && st
+                .bindings
+                .iter()
+                .any(|b| b.kind == VKind::Fact && !b.fallback)
+        {
             let count = facts.len();
             facts = self.implicit_filter(st, vb, facts);
             let no_deps = crate::deps::var_has_no_deps(&self.model, self.dts, vb.res);
-            if consider_fallback && no_deps && count > 0 && !facts.is_empty() && !st.bindings.is_empty() {
+            if consider_fallback
+                && no_deps
+                && count > 0
+                && !facts.is_empty()
+                && !st.bindings.is_empty()
+            {
                 let n = vb.defined.len();
                 let mut not_complete = 0;
                 for b in &st.bindings {
@@ -757,16 +933,29 @@ impl<'a> Proc<'a> {
         }
         let mut yields: Vec<Yield> = Vec::new();
         if vb.bind_seq && !facts.is_empty() {
-            let mut aspects: Vec<Aspect> = vb.defined.difference(&vb.covered).filter(|a| **a != Aspect::Dims).cloned().collect();
+            let mut aspects: Vec<Aspect> = vb
+                .defined
+                .difference(&vb.covered)
+                .filter(|a| **a != Aspect::Dims)
+                .cloned()
+                .collect();
             aspects.sort();
             let mut parts: Vec<Vec<usize>> = Vec::new();
             for &f in &facts {
-                match parts.iter_mut().find(|p| self.aspects_match(Some(f), p[0], &aspects)) {
+                match parts
+                    .iter_mut()
+                    .find(|p| self.aspects_match(Some(f), p[0], &aspects))
+                {
                     Some(p) => p.push(f),
                     None => parts.push(vec![f]),
                 }
             }
-            let all: Vec<Aspect> = vb.defined.iter().filter(|a| **a != Aspect::Dims).cloned().collect();
+            let all: Vec<Aspect> = vb
+                .defined
+                .iter()
+                .filter(|a| **a != Aspect::Dims)
+                .cloned()
+                .collect();
             for p in parts {
                 if matches {
                     yields.push(Yield::Seq(p));
@@ -774,7 +963,10 @@ impl<'a> Proc<'a> {
                     // group into aspect-match equivalence classes; product over groups
                     let mut groups: Vec<Vec<usize>> = Vec::new();
                     for &f in &p {
-                        match groups.iter_mut().find(|g| self.aspects_match(Some(f), g[0], &all)) {
+                        match groups
+                            .iter_mut()
+                            .find(|g| self.aspects_match(Some(f), g[0], &all))
+                        {
                             Some(g) => g.push(f),
                             None => groups.push(vec![f]),
                         }
@@ -814,7 +1006,10 @@ impl<'a> Proc<'a> {
     fn implicit_filter(&self, st: &EvalState, vb: &VB, facts: Vec<usize>) -> Vec<usize> {
         let mut aspects: BTreeSet<Aspect> = vb.defined.iter().cloned().collect();
         aspects.extend(st.uaf.keys().cloned());
-        let aspects: Vec<Aspect> = aspects.into_iter().filter(|a| !vb.covered.contains(a) && *a != Aspect::Dims).collect();
+        let aspects: Vec<Aspect> = aspects
+            .into_iter()
+            .filter(|a| !vb.covered.contains(a) && *a != Aspect::Dims)
+            .collect();
         if aspects.is_empty() {
             if self.vb_tuple_only_uncovered_dim(vb, &facts) {
                 return vec![];
@@ -823,7 +1018,12 @@ impl<'a> Proc<'a> {
         }
         if st.bindings.len() == 1 {
             if let Some(Some(f)) = st.uaf.get(&Aspect::Dims) {
-                if self.facts[*f].tuple && st.uaf.iter().all(|(a, v)| *a == Aspect::Dims || v.is_none()) {
+                if self.facts[*f].tuple
+                    && st
+                        .uaf
+                        .iter()
+                        .all(|(a, v)| *a == Aspect::Dims || v.is_none())
+                {
                     if self.vb_tuple_only_uncovered_dim(&st.bindings[0], &[*f]) {
                         return vec![];
                     }
@@ -846,20 +1046,38 @@ impl<'a> Proc<'a> {
         if testable.is_empty() {
             return facts;
         }
-        facts.into_iter().filter(|&f| testable.iter().all(|(u, asp)| self.aspects_match(*u, f, asp))).collect()
+        facts
+            .into_iter()
+            .filter(|&f| {
+                testable
+                    .iter()
+                    .all(|(u, asp)| self.aspects_match(*u, f, asp))
+            })
+            .collect()
     }
 
     fn vb_tuple_only_uncovered_dim(&self, vb: &VB, facts: &[usize]) -> bool {
         let mut unc: BTreeSet<Aspect> = vb.defined.iter().cloned().collect();
         unc.extend(self.dims_universe.iter().map(|d| Aspect::Dim(d.clone())));
-        let unc: Vec<Aspect> = unc.into_iter().filter(|a| !vb.covered.contains(a) && *a != Aspect::Dims).collect();
-        !unc.is_empty() && unc.iter().all(|a| matches!(a, Aspect::Dim(_))) && facts.iter().all(|f| self.facts[*f].tuple)
+        let unc: Vec<Aspect> = unc
+            .into_iter()
+            .filter(|a| !vb.covered.contains(a) && *a != Aspect::Dims)
+            .collect();
+        !unc.is_empty()
+            && unc.iter().all(|a| matches!(a, Aspect::Dim(_)))
+            && facts.iter().all(|f| self.facts[*f].tuple)
     }
 
     fn eval_bindings(&self, st: &mut EvalState) -> XResult<()> {
         // skip when every fact variable has fallen back
         let has_fact_var = st.bindings.iter().any(|b| b.kind == VKind::Fact);
-        if has_fact_var && st.bindings.iter().filter(|b| b.kind == VKind::Fact).all(|b| b.fallback) {
+        if has_fact_var
+            && st
+                .bindings
+                .iter()
+                .filter(|b| b.kind == VKind::Fact)
+                .all(|b| b.fallback)
+        {
             return Ok(());
         }
         let this: Vec<(usize, Option<Matchable>)> = st
@@ -921,27 +1139,44 @@ impl<'a> Proc<'a> {
         if this.iter().all(|(_, m)| m.is_none()) {
             return true;
         }
-        let non_none: Vec<&(usize, Option<Matchable>)> = this.iter().filter(|(_, m)| m.is_some()).collect();
+        let non_none: Vec<&(usize, Option<Matchable>)> =
+            this.iter().filter(|(_, m)| m.is_some()).collect();
         let matching: Vec<&Vec<(usize, Option<Matchable>)>> = st.evals.iter().collect();
         // variables whose dependencies have fallen back here but not in a matching evaluation
         let mut dependent: HashSet<usize> = HashSet::new();
         for (slot, _) in &non_none {
-            let Some(b) = st.bindings.iter().find(|b| b.slot == *slot) else { continue };
+            let Some(b) = st.bindings.iter().find(|b| b.slot == *slot) else {
+                continue;
+            };
             let refs = crate::deps::var_res_refs(&self.model, self.dts, b.res);
             for r in refs {
                 if let Some(rb) = st.bindings.iter().find(|x| x.name == r) {
-                    if rb.fallback && matching.iter().any(|m| m.iter().any(|(s, v)| *s == rb.slot && v.is_some())) {
+                    if rb.fallback
+                        && matching
+                            .iter()
+                            .any(|m| m.iter().any(|(s, v)| *s == rb.slot && v.is_some()))
+                    {
                         dependent.insert(*slot);
                     }
                 }
             }
         }
-        let cmp: Vec<&(usize, Option<Matchable>)> = non_none.into_iter().filter(|(s, _)| !dependent.contains(s)).collect();
-        matching.iter().any(|m| cmp.iter().all(|(s, v)| m.iter().any(|(s2, v2)| s2 == s && v2 == v)))
+        let cmp: Vec<&(usize, Option<Matchable>)> = non_none
+            .into_iter()
+            .filter(|(s, _)| !dependent.contains(s))
+            .collect();
+        matching.iter().any(|m| {
+            cmp.iter()
+                .all(|(s, v)| m.iter().any(|(s2, v2)| s2 == s && v2 == v))
+        })
     }
 
     pub fn assertion_message(&self, st: &mut EvalState, res: ResourceId, satisfied: bool) {
-        let arcrole = if satisfied { AR_SATISFIED_MSG } else { AR_UNSATISFIED_MSG };
+        let arcrole = if satisfied {
+            AR_SATISFIED_MSG
+        } else {
+            AR_UNSATISFIED_MSG
+        };
         for m in self.model.targets(self.dts, res, arcrole) {
             let n = self.res_node(m);
             match crate::messages::evaluate(self, st, n) {
@@ -968,7 +1203,12 @@ pub fn element_atomic_type(dts: &Dts, el: &QName) -> Option<AT> {
 pub fn type_atomic(dts: &Dts, t: &QName) -> Option<AT> {
     let b = dts.schemas.builtin_ancestor(t)?;
     let at = AT::from_local(&b.local)?;
-    if at.is_atomic() && !matches!(at, AT::AnyAtomic | AT::AnySimpleType | AT::AnyType | AT::Untyped_ | AT::Untyped) {
+    if at.is_atomic()
+        && !matches!(
+            at,
+            AT::AnyAtomic | AT::AnySimpleType | AT::AnyType | AT::Untyped_ | AT::Untyped
+        )
+    {
         Some(at)
     } else {
         None

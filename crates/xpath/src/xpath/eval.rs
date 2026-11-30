@@ -26,7 +26,10 @@ pub struct Focus {
 pub trait Extension {
     fn call(&self, ctx: &mut Ctx, idx: usize, args: Vec<Seq>) -> XResult<Seq>;
     fn global(&self, _ctx: &mut Ctx, idx: usize) -> XResult<Rc<Seq>> {
-        Err(XError::new("XPDY0002", format!("Global variable {} has no value", idx)))
+        Err(XError::new(
+            "XPDY0002",
+            format!("Global variable {} has no value", idx),
+        ))
     }
     /// Signature of an extension function (for function items); `None` = untyped.
     fn signature(&self, _idx: usize) -> Option<(QName, FuncType)> {
@@ -168,15 +171,29 @@ impl Ctx {
     pub fn call_ext(&mut self, idx: usize, args: Vec<Seq>) -> XResult<Seq> {
         match self.ext.clone() {
             Some(x) => x.call(self, idx, args),
-            None => Err(XError::new("XPST0017", "No extension functions are available")),
+            None => Err(XError::new(
+                "XPST0017",
+                "No extension functions are available",
+            )),
         }
     }
     pub fn ext_function_item(&self, idx: usize) -> Function {
         let (name, sig) = match self.ext.as_ref().and_then(|x| x.signature(idx)) {
             Some((n, s)) => (Some(n), s),
-            None => (None, FuncType { params: vec![], ret: SeqType::any() }),
+            None => (
+                None,
+                FuncType {
+                    params: vec![],
+                    ret: SeqType::any(),
+                },
+            ),
         };
-        Function { kind: FnKind::User(idx), name, arity: sig.params.len(), sig: Rc::new(sig) }
+        Function {
+            kind: FnKind::User(idx),
+            name,
+            arity: sig.params.len(),
+            sig: Rc::new(sig),
+        }
     }
     pub fn set_frame_size(&mut self, n: usize) {
         let e = empty_rc();
@@ -232,7 +249,10 @@ impl Ctx {
         self.globals[idx] = GlobalSlot::InProgress;
         let r = match self.ext.clone() {
             Some(x) => x.global(self, idx),
-            None => Err(XError::new("XPDY0002", format!("Global variable {} has no value", idx))),
+            None => Err(XError::new(
+                "XPDY0002",
+                format!("Global variable {} has no value", idx),
+            )),
         };
         match r {
             Ok(v) => {
@@ -716,7 +736,10 @@ impl Ctx {
                 self.lookup(&it, key, &mut out)?;
                 Ok(out)
             }
-            Expr::Xslt(_) => Err(XError::new("XPST0017", "XSLT expressions are not supported")),
+            Expr::Xslt(_) => Err(XError::new(
+                "XPST0017",
+                "XSLT expressions are not supported",
+            )),
             Expr::WithBase(b, inner) => {
                 let saved = self.static_base.replace(b.clone());
                 let r = self.eval(inner);

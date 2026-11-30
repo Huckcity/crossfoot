@@ -10,6 +10,5 @@ repository.workspace = true
 crossfoot-core.workspace = true
 serde.workspace = true
 crossfoot-xpath.workspace = true
-crossfoot-dimensions.workspace = true
 indexmap.workspace = true
 regex.workspace = true

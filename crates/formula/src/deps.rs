@@ -11,7 +11,11 @@ use crate::xp;
 fn scan(text: &str, ctx: Node<'_>, out: &mut BTreeSet<QName>) {
     // parse with the XPath parser, collecting free variables (range variables excluded)
     let fv = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut sc = xp::static_ctx(ctx, &std::rc::Rc::new(std::collections::HashMap::new()), &std::rc::Rc::new(std::collections::HashMap::new()));
+    let mut sc = xp::static_ctx(
+        ctx,
+        &std::rc::Rc::new(std::collections::HashMap::new()),
+        &std::rc::Rc::new(std::collections::HashMap::new()),
+    );
     sc.free_vars = Some(fv.clone());
     sc.lenient_fns = true;
     if crossfoot_xpath::xpath::XPath::compile(text, &sc).is_ok() {
@@ -45,7 +49,13 @@ fn scan(text: &str, ctx: Node<'_>, out: &mut BTreeSet<QName>) {
             let start = j;
             while j < b.len() {
                 let ch = b[j] as char;
-                if ch.is_alphanumeric() || ch == '_' || ch == '-' || ch == '.' || ch == ':' || b[j] >= 0x80 {
+                if ch.is_alphanumeric()
+                    || ch == '_'
+                    || ch == '-'
+                    || ch == '.'
+                    || ch == ':'
+                    || b[j] >= 0x80
+                {
                     j += 1;
                 } else {
                     break;
@@ -80,7 +90,12 @@ fn refs_into(n: Node<'_>, out: &mut BTreeSet<QName>) {
                     if let Some(q) = xp::resolve_qname_nodefault(n, &a.value) {
                         out.insert(q);
                     }
-                } else if a.name.ns.is_empty() && matches!(&*a.name.local, "name" | "dimension" | "source" | "output" | "type" | "as") {
+                } else if a.name.ns.is_empty()
+                    && matches!(
+                        &*a.name.local,
+                        "name" | "dimension" | "source" | "output" | "type" | "as"
+                    )
+                {
                     // QNames, not expressions
                 } else {
                     scan(&a.value, n, out);
@@ -98,7 +113,17 @@ fn refs_into(n: Node<'_>, out: &mut BTreeSet<QName>) {
         }
         NodeKind::Text => {
             if let (Some(t), Some(p)) = (n.text(), n.parent_element()) {
-                if matches!(&*p.name().local, "qname" | "linkrole" | "arcrole" | "linkname" | "arcname" | "aspect" | "axis" | "generations") {
+                if matches!(
+                    &*p.name().local,
+                    "qname"
+                        | "linkrole"
+                        | "arcrole"
+                        | "linkname"
+                        | "arcname"
+                        | "aspect"
+                        | "axis"
+                        | "generations"
+                ) {
                     return;
                 }
                 scan(t, p, out);
@@ -111,7 +136,11 @@ fn refs_into(n: Node<'_>, out: &mut BTreeSet<QName>) {
 /// All filter resources reachable from a variable (variable-filter, then boolean-filter arcs).
 pub fn filters_of(m: &Model, dts: &Dts, var: ResourceId) -> Vec<ResourceId> {
     let mut out = Vec::new();
-    let mut stack: Vec<ResourceId> = m.var_filters(dts, var).into_iter().map(|a| a.filter).collect();
+    let mut stack: Vec<ResourceId> = m
+        .var_filters(dts, var)
+        .into_iter()
+        .map(|a| a.filter)
+        .collect();
     let mut seen = HashSet::new();
     while let Some(f) = stack.pop() {
         if !seen.insert(f) {
@@ -143,7 +172,11 @@ pub fn var_has_no_deps(m: &Model, dts: &Dts, var: ResourceId) -> bool {
 /// algorithm: repeatedly take, in arc order, every variable whose dependencies are ordered.
 pub fn order_vars(m: &Model, dts: &Dts, vs: &VarSet) -> Option<Vec<usize>> {
     let params: HashSet<QName> = m.params.iter().map(|x| x.name.clone()).collect();
-    let deps: Vec<BTreeSet<QName>> = vs.vars.iter().map(|v| var_res_refs(m, dts, v.target)).collect();
+    let deps: Vec<BTreeSet<QName>> = vs
+        .vars
+        .iter()
+        .map(|v| var_res_refs(m, dts, v.target))
+        .collect();
     let mut ordered: Vec<usize> = Vec::new();
     let mut names: HashSet<QName> = HashSet::new();
     let mut progress = true;
@@ -153,14 +186,23 @@ pub fn order_vars(m: &Model, dts: &Dts, vs: &VarSet) -> Option<Vec<usize>> {
             if names.contains(&v.name) {
                 continue;
             }
-            if deps[i].iter().all(|d| params.contains(d) || names.contains(d)) {
+            if deps[i]
+                .iter()
+                .all(|d| params.contains(d) || names.contains(d))
+            {
                 ordered.push(i);
                 names.insert(v.name.clone());
                 progress = true;
             }
         }
     }
-    if ordered.len() < vs.vars.iter().map(|v| &v.name).collect::<HashSet<_>>().len() {
+    if ordered.len()
+        < vs.vars
+            .iter()
+            .map(|v| &v.name)
+            .collect::<HashSet<_>>()
+            .len()
+    {
         return None;
     }
     Some(ordered)

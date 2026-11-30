@@ -15,7 +15,12 @@ use std::sync::Arc;
 use crossfoot::{Engine, Loaded};
 use crossfoot_core::canonical::{self, CanonFact};
 
-pub fn check(engine: &Engine, loaded: &Loaded, result_xml: &str, testcase_dir: &std::path::Path) -> Option<(bool, String)> {
+pub fn check(
+    engine: &Engine,
+    loaded: &Loaded,
+    result_xml: &str,
+    testcase_dir: &std::path::Path,
+) -> Option<(bool, String)> {
     let doc = crossfoot_core::xml::parse_str("result.xml", result_xml).ok()?;
     let root = doc.document_element()?;
     let mut counts: Vec<(String, usize, usize)> = Vec::new();
@@ -24,14 +29,21 @@ pub fn check(engine: &Engine, loaded: &Loaded, result_xml: &str, testcase_dir: &
         match e.local() {
             "assertionTests" => {
                 let id = e.att("assertionID").unwrap_or("").trim().to_string();
-                let s = e.att("countSatisfied").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-                let n = e.att("countNotSatisfied").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                let s = e
+                    .att("countSatisfied")
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(0);
+                let n = e
+                    .att("countNotSatisfied")
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(0);
                 counts.push((id, s, n));
             }
             "instance" => {
                 let f = e.string_value().trim().to_string();
                 if !f.is_empty() {
-                    expected_instance = Some(crossfoot_core::resolve::path_to_uri(&testcase_dir.join(f)));
+                    expected_instance =
+                        Some(crossfoot_core::resolve::path_to_uri(&testcase_dir.join(f)));
                 }
             }
             _ => {}
@@ -49,10 +61,17 @@ pub fn check(engine: &Engine, loaded: &Loaded, result_xml: &str, testcase_dir: &
         let (gs, gn) = result
             .assertions
             .iter()
-            .filter(|a| a.id.as_deref() == Some(id.as_str()) || (a.id.is_none() && a.assertion == *id))
-            .fold((0, 0), |acc, a| (acc.0 + a.satisfied, acc.1 + a.not_satisfied));
+            .filter(|a| {
+                a.id.as_deref() == Some(id.as_str()) || (a.id.is_none() && a.assertion == *id)
+            })
+            .fold((0, 0), |acc, a| {
+                (acc.0 + a.satisfied, acc.1 + a.not_satisfied)
+            });
         if (gs, gn) != (*s, *n) {
-            notes.push(format!("assertion {}: expected {}/{} got {}/{}", id, s, n, gs, gn));
+            notes.push(format!(
+                "assertion {}: expected {}/{} got {}/{}",
+                id, s, n, gs, gn
+            ));
         }
     }
     if let Some(exp) = expected_instance {
@@ -83,9 +102,25 @@ pub fn check(engine: &Engine, loaded: &Loaded, result_xml: &str, testcase_dir: &
         norm(&mut want);
         norm(&mut got);
         if want != got {
-            let missing: Vec<String> = want.iter().filter(|f| !got.contains(f)).take(2).map(short).collect();
-            let extra: Vec<String> = got.iter().filter(|f| !want.contains(f)).take(2).map(short).collect();
-            notes.push(format!("output facts: expected {} got {}; missing {:?}; unexpected {:?}", want.len(), got.len(), missing, extra));
+            let missing: Vec<String> = want
+                .iter()
+                .filter(|f| !got.contains(f))
+                .take(2)
+                .map(short)
+                .collect();
+            let extra: Vec<String> = got
+                .iter()
+                .filter(|f| !want.contains(f))
+                .take(2)
+                .map(short)
+                .collect();
+            notes.push(format!(
+                "output facts: expected {} got {}; missing {:?}; unexpected {:?}",
+                want.len(),
+                got.len(),
+                missing,
+                extra
+            ));
         }
     }
     if notes.is_empty() {
@@ -97,6 +132,25 @@ pub fn check(engine: &Engine, loaded: &Loaded, result_xml: &str, testcase_dir: &
 
 fn short(f: &CanonFact) -> String {
     let c = f.c.rsplit('}').next().unwrap_or(&f.c);
-    let d: Vec<String> = f.d.iter().map(|(k, v)| format!("{}={}", k.rsplit('}').next().unwrap_or(k), v.rsplit('}').next().unwrap_or(v))).collect();
-    format!("{} {} {} [{}] u={} v={} dec={}{}", c, f.e, f.p, d.join(","), f.u.rsplit('}').next().unwrap_or(&f.u), f.v, f.dec, if f.nil { " nil" } else { "" })
+    let d: Vec<String> =
+        f.d.iter()
+            .map(|(k, v)| {
+                format!(
+                    "{}={}",
+                    k.rsplit('}').next().unwrap_or(k),
+                    v.rsplit('}').next().unwrap_or(v)
+                )
+            })
+            .collect();
+    format!(
+        "{} {} {} [{}] u={} v={} dec={}{}",
+        c,
+        f.e,
+        f.p,
+        d.join(","),
+        f.u.rsplit('}').next().unwrap_or(&f.u),
+        f.v,
+        f.dec,
+        if f.nil { " nil" } else { "" }
+    )
 }

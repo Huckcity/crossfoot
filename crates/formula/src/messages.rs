@@ -80,10 +80,37 @@ pub fn evaluate(p: &Proc<'_>, st: &EvalState, n: Node<'_>) -> XResult<String> {
         if is_expr {
             let v = p.eval_expr(Some(st), n, &s, None)?;
             let a = atomize(&v)?;
-            out.push_str(&a.iter().map(|x| x.to_string_owned()).collect::<Vec<_>>().join(" "));
+            out.push_str(
+                &a.iter()
+                    .map(|x| x.to_string_owned())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
         } else {
             out.push_str(&s);
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn parses_message_expressions() {
+        let p = parse("Value {$a} is {{literal}} and {concat('}', $b)}").unwrap();
+        assert_eq!(p.len(), 4);
+        assert!(p[1].0 && p[1].1 == "$a");
+        assert_eq!(p[2].1, " is {literal} and ");
+        assert!(p[3].0);
+        assert_eq!(
+            parse("bad } here"),
+            Err("xbrlmsge:missingLeftCurlyBracketInMessage")
+        );
+        assert_eq!(
+            parse("bad { here"),
+            Err("xbrlmsge:missingRightCurlyBracketInMessage")
+        );
+    }
 }

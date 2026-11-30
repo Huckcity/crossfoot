@@ -37,7 +37,23 @@ pub enum FType {
 }
 
 pub fn is_filter(el: &QName) -> bool {
-    matches!(&*el.ns, NS_CF | NS_BF | NS_DF | NS_EF | NS_GF | NS_MF | NS_PF | NS_RF | NS_SSF | NS_TF | NS_UF | NS_VF | NS_ACF | NS_CRF)
+    matches!(
+        &*el.ns,
+        NS_CF
+            | NS_BF
+            | NS_DF
+            | NS_EF
+            | NS_GF
+            | NS_MF
+            | NS_PF
+            | NS_RF
+            | NS_SSF
+            | NS_TF
+            | NS_UF
+            | NS_VF
+            | NS_ACF
+            | NS_CRF
+    )
 }
 
 fn child<'a>(n: Node<'a>, ns: &str, local: &str) -> Option<Node<'a>> {
@@ -60,7 +76,14 @@ fn match_aspect(local: &str) -> Option<Aspect> {
 }
 
 impl<'a> Proc<'a> {
-    pub fn filter_facts(&self, st: &EvalState, vb: &mut VB, mut facts: Vec<usize>, arcs: &[FilterArc], ft: FType) -> XResult<Vec<usize>> {
+    pub fn filter_facts(
+        &self,
+        st: &EvalState,
+        vb: &mut VB,
+        mut facts: Vec<usize>,
+        arcs: &[FilterArc],
+        ft: FType,
+    ) -> XResult<Vec<usize>> {
         let mut union: Vec<usize> = Vec::new();
         for arc in arcs {
             let el = &self.dts.resource(arc.filter).element;
@@ -98,14 +121,21 @@ impl<'a> Proc<'a> {
             NS_PF => vec![Aspect::Period],
             NS_TF => vec![Aspect::Location],
             NS_UF => vec![Aspect::Unit],
-            NS_SSF => vec![if local == "segment" { Aspect::CSeg } else { Aspect::CScen }],
+            NS_SSF => vec![if local == "segment" {
+                Aspect::CSeg
+            } else {
+                Aspect::CScen
+            }],
             NS_DF => match self.static_dim_qname(n) {
                 Some(d) => vec![Aspect::Dim(d)],
                 None => vec![],
             },
             NS_MF => {
                 if local == "matchDimension" {
-                    n.att("dimension").and_then(|d| xp::resolve_qname(n, d)).map(|d| vec![Aspect::Dim(d)]).unwrap_or_default()
+                    n.att("dimension")
+                        .and_then(|d| xp::resolve_qname(n, d))
+                        .map(|d| vec![Aspect::Dim(d)])
+                        .unwrap_or_default()
                 } else {
                     match_aspect(local).map(|a| vec![a]).unwrap_or_default()
                 }
@@ -125,7 +155,17 @@ impl<'a> Proc<'a> {
                 for a in n.elements().filter(|c| c.is(NS_ACF, "aspect")) {
                     let t = a.string_value();
                     match t.trim() {
-                        "all" => out.extend([Aspect::Location, Aspect::Concept, Aspect::Entity, Aspect::Period, Aspect::Unit, Aspect::NSeg, Aspect::NScen, Aspect::CSeg, Aspect::CScen]),
+                        "all" => out.extend([
+                            Aspect::Location,
+                            Aspect::Concept,
+                            Aspect::Entity,
+                            Aspect::Period,
+                            Aspect::Unit,
+                            Aspect::NSeg,
+                            Aspect::NScen,
+                            Aspect::CSeg,
+                            Aspect::CScen,
+                        ]),
                         "dimensions" => {}
                         t => {
                             if let Some(a) = Aspect::from_token(t) {
@@ -134,16 +174,30 @@ impl<'a> Proc<'a> {
                         }
                     }
                 }
-                for d in n.descendants().filter(|c| c.is_element() && c.is(NS_ACF, "qname")) {
-                    if d.parent_element().map(|p| p.local() != "excludeDimension").unwrap_or(true) {
+                for d in n
+                    .descendants()
+                    .filter(|c| c.is_element() && c.is(NS_ACF, "qname"))
+                {
+                    if d.parent_element()
+                        .map(|p| p.local() != "excludeDimension")
+                        .unwrap_or(true)
+                    {
                         if let Some(q) = xp::resolve_qname(d, &d.string_value()) {
                             out.push(Aspect::Dim(q));
                         }
                     }
                 }
-                for d in n.descendants().filter(|c| c.is_element() && c.is(NS_ACF, "qnameExpression")) {
-                    if d.parent_element().map(|p| p.local() != "excludeDimension").unwrap_or(true) {
-                        if let Ok(Some(q)) = self.eval_qname(self.cur_state(), d, &d.string_value(), None) {
+                for d in n
+                    .descendants()
+                    .filter(|c| c.is_element() && c.is(NS_ACF, "qnameExpression"))
+                {
+                    if d.parent_element()
+                        .map(|p| p.local() != "excludeDimension")
+                        .unwrap_or(true)
+                    {
+                        if let Ok(Some(q)) =
+                            self.eval_qname(self.cur_state(), d, &d.string_value(), None)
+                        {
                             out.push(Aspect::Dim(q));
                         }
                     }
@@ -160,7 +214,10 @@ impl<'a> Proc<'a> {
             return xp::resolve_qname(q, &q.string_value());
         }
         if let Some(e) = child(d, NS_DF, "qnameExpression") {
-            return self.eval_qname(self.cur_state(), e, &e.string_value(), None).ok().flatten();
+            return self
+                .eval_qname(self.cur_state(), e, &e.string_value(), None)
+                .ok()
+                .flatten();
         }
         None
     }
@@ -174,7 +231,10 @@ impl<'a> Proc<'a> {
             }
             let n = self.res_node(arc.filter);
             if n.is(NS_ACF, "aspectCover") {
-                let all = n.elements().filter(|c| c.is(NS_ACF, "aspect")).any(|a| matches!(a.string_value().trim(), "all" | "dimensions"));
+                let all = n
+                    .elements()
+                    .filter(|c| c.is(NS_ACF, "aspect"))
+                    .any(|a| matches!(a.string_value().trim(), "all" | "dimensions"));
                 if all {
                     let mut excluded: HashSet<QName> = HashSet::new();
                     for ex in n.elements().filter(|c| c.is(NS_ACF, "excludeDimension")) {
@@ -183,7 +243,9 @@ impl<'a> Proc<'a> {
                                 if let Some(x) = xp::resolve_qname(q, &q.string_value()) {
                                     excluded.insert(x);
                                 }
-                            } else if let Ok(Some(x)) = self.eval_qname(None, q, &q.string_value(), None) {
+                            } else if let Ok(Some(x)) =
+                                self.eval_qname(None, q, &q.string_value(), None)
+                            {
                                 excluded.insert(x);
                             }
                         }
@@ -195,13 +257,21 @@ impl<'a> Proc<'a> {
                     }
                 }
             } else if n.name().ns.as_ref() == NS_BF {
-                let sub = self.model.arcs_from(self.dts, arc.filter, AR_BOOLEAN_FILTER);
+                let sub = self
+                    .model
+                    .arcs_from(self.dts, arc.filter, AR_BOOLEAN_FILTER);
                 self.cover_aspect_cover_dims(vb, &sub);
             }
         }
     }
 
-    fn qnames_of(&self, st: &EvalState, parent: Node<'_>, ns: &str, f: usize) -> XResult<Vec<QName>> {
+    fn qnames_of(
+        &self,
+        st: &EvalState,
+        parent: Node<'_>,
+        ns: &str,
+        f: usize,
+    ) -> XResult<Vec<QName>> {
         let mut out = Vec::new();
         for c in parent.elements() {
             if c.is(ns, "qname") {
@@ -209,7 +279,9 @@ impl<'a> Proc<'a> {
                     out.push(q);
                 }
             } else if c.is(ns, "qnameExpression") {
-                if let Some(q) = self.eval_qname(Some(st), c, &c.string_value(), Some(self.fact_item(f)))? {
+                if let Some(q) =
+                    self.eval_qname(Some(st), c, &c.string_value(), Some(self.fact_item(f)))?
+                {
                     out.push(q);
                 }
             }
@@ -218,16 +290,41 @@ impl<'a> Proc<'a> {
     }
 
     fn bound_fact(&self, st: &EvalState, var: &QName) -> Option<usize> {
-        st.bindings.iter().rev().find(|b| &b.name == var && b.kind == VKind::Fact && !b.fallback).and_then(|b| b.fact)
+        st.bindings
+            .iter()
+            .rev()
+            .find(|b| &b.name == var && b.kind == VKind::Fact && !b.fallback)
+            .and_then(|b| b.fact)
     }
 
-    fn apply_filter(&self, st: &EvalState, vb: &mut VB, filter: ResourceId, facts: &[usize], cmpl: bool) -> XResult<Vec<usize>> {
+    fn apply_filter(
+        &self,
+        st: &EvalState,
+        vb: &mut VB,
+        filter: ResourceId,
+        facts: &[usize],
+        cmpl: bool,
+    ) -> XResult<Vec<usize>> {
         let n = self.res_node(filter);
         let ns = n.name().ns.to_string();
         let local = n.local().to_string();
         if ns == NS_BF {
             let sub = self.model.arcs_from(self.dts, filter, AR_BOOLEAN_FILTER);
-            let r = if sub.is_empty() { vec![] } else { self.filter_facts(st, vb, facts.to_vec(), &sub, if local == "andFilter" { FType::And } else { FType::Or })? };
+            let r = if sub.is_empty() {
+                vec![]
+            } else {
+                self.filter_facts(
+                    st,
+                    vb,
+                    facts.to_vec(),
+                    &sub,
+                    if local == "andFilter" {
+                        FType::And
+                    } else {
+                        FType::Or
+                    },
+                )?
+            };
             if cmpl {
                 let s: HashSet<usize> = r.into_iter().collect();
                 return Ok(facts.iter().copied().filter(|f| !s.contains(f)).collect());
@@ -250,7 +347,15 @@ impl<'a> Proc<'a> {
         Ok(out)
     }
 
-    fn filter_pred(&self, st: &EvalState, vb: &VB, n: Node<'_>, ns: &str, local: &str, f: usize) -> XResult<bool> {
+    fn filter_pred(
+        &self,
+        st: &EvalState,
+        vb: &VB,
+        n: Node<'_>,
+        ns: &str,
+        local: &str,
+        f: usize,
+    ) -> XResult<bool> {
         let fi = &self.facts[f];
         let item = || Some(self.fact_item(f));
         match (ns, local) {
@@ -286,11 +391,19 @@ impl<'a> Proc<'a> {
                 })
             }
             (NS_CF, "conceptCustomAttribute") => {
-                let Some(a) = child(n, NS_CF, "attribute") else { return Ok(false) };
+                let Some(a) = child(n, NS_CF, "attribute") else {
+                    return Ok(false);
+                };
                 let names = self.qnames_of(st, a, NS_CF, f)?;
-                let Some(attr) = names.first() else { return Ok(false) };
-                let Some(c) = self.dts.concept(&fi.concept) else { return Ok(false) };
-                let Some((_, v)) = c.attrs.iter().find(|(q, _)| q == attr) else { return Ok(false) };
+                let Some(attr) = names.first() else {
+                    return Ok(false);
+                };
+                let Some(c) = self.dts.concept(&fi.concept) else {
+                    return Ok(false);
+                };
+                let Some((_, v)) = c.attrs.iter().find(|(q, _)| q == attr) else {
+                    return Ok(false);
+                };
                 match n.att("value") {
                     None => Ok(true),
                     Some(expr) => {
@@ -303,27 +416,48 @@ impl<'a> Proc<'a> {
                 }
             }
             (NS_CF, "conceptDataType") => {
-                let Some(t) = child(n, NS_CF, "type") else { return Ok(false) };
+                let Some(t) = child(n, NS_CF, "type") else {
+                    return Ok(false);
+                };
                 let names = self.qnames_of(st, t, NS_CF, f)?;
                 let strict = n.att("strict").map(|v| v.trim() == "true").unwrap_or(false);
-                let Some(c) = self.dts.concept(&fi.concept) else { return Ok(false) };
-                let Some(ct) = &c.type_name else { return Ok(false) };
-                Ok(names.iter().any(|q| if strict { q == ct } else { self.dts.schemas.derives_from(ct, q) }))
+                let Some(c) = self.dts.concept(&fi.concept) else {
+                    return Ok(false);
+                };
+                let Some(ct) = &c.type_name else {
+                    return Ok(false);
+                };
+                Ok(names.iter().any(|q| {
+                    if strict {
+                        q == ct
+                    } else {
+                        self.dts.schemas.derives_from(ct, q)
+                    }
+                }))
             }
             (NS_CF, "conceptSubstitutionGroup") => {
-                let Some(t) = child(n, NS_CF, "substitutionGroup") else { return Ok(false) };
+                let Some(t) = child(n, NS_CF, "substitutionGroup") else {
+                    return Ok(false);
+                };
                 let names = self.qnames_of(st, t, NS_CF, f)?;
                 let strict = n.att("strict").map(|v| v.trim() == "true").unwrap_or(false);
-                let Some(c) = self.dts.concept(&fi.concept) else { return Ok(false) };
+                let Some(c) = self.dts.concept(&fi.concept) else {
+                    return Ok(false);
+                };
                 if strict {
-                    Ok(c.substitution_group.as_ref().map(|s| names.contains(s)).unwrap_or(false))
+                    Ok(c.substitution_group
+                        .as_ref()
+                        .map(|s| names.contains(s))
+                        .unwrap_or(false))
                 } else {
                     let chain = self.dts.schemas.substitution_chain(&fi.concept);
                     Ok(chain.iter().skip(1).any(|s| names.contains(s)))
                 }
             }
             (NS_DF, "typedDimension") => {
-                let Some(d) = self.static_dim_qname_for(st, n, f)? else { return Ok(false) };
+                let Some(d) = self.static_dim_qname_for(st, n, f)? else {
+                    return Ok(false);
+                };
                 if fi.tuple {
                     return Ok(false);
                 }
@@ -339,7 +473,9 @@ impl<'a> Proc<'a> {
                 }
             }
             (NS_EF, _) => {
-                let Some(ctx) = self.ctx_of(f) else { return Ok(false) };
+                let Some(ctx) = self.ctx_of(f) else {
+                    return Ok(false);
+                };
                 if fi.tuple {
                     return Ok(false);
                 }
@@ -348,24 +484,41 @@ impl<'a> Proc<'a> {
                 match local {
                     "identifier" => {
                         let ix = self.identifier_x(f);
-                        self.eval_bool(Some(st), n, n.att("test").unwrap_or("true()"), ix.map(|x| Item::Node(self.tree.node(x))))
+                        self.eval_bool(
+                            Some(st),
+                            n,
+                            n.att("test").unwrap_or("true()"),
+                            ix.map(|x| Item::Node(self.tree.node(x))),
+                        )
                     }
-                    "specificScheme" => Ok(self.eval_string(Some(st), n, n.att("scheme").unwrap_or("''"), item())?.as_deref() == Some(scheme)),
+                    "specificScheme" => Ok(self
+                        .eval_string(Some(st), n, n.att("scheme").unwrap_or("''"), item())?
+                        .as_deref()
+                        == Some(scheme)),
                     "specificIdentifier" => {
-                        let s = self.eval_string(Some(st), n, n.att("scheme").unwrap_or("''"), item())?;
-                        let v = self.eval_string(Some(st), n, n.att("value").unwrap_or("''"), item())?;
-                        Ok(s.as_deref() == Some(scheme) && v.as_deref().map(|v| v.trim()) == Some(ident))
+                        let s =
+                            self.eval_string(Some(st), n, n.att("scheme").unwrap_or("''"), item())?;
+                        let v =
+                            self.eval_string(Some(st), n, n.att("value").unwrap_or("''"), item())?;
+                        Ok(s.as_deref() == Some(scheme)
+                            && v.as_deref().map(|v| v.trim()) == Some(ident))
                     }
                     "regexpScheme" => Ok(regex_search(n.att("pattern").unwrap_or(""), scheme)),
                     "regexpIdentifier" => Ok(regex_search(n.att("pattern").unwrap_or(""), ident)),
                     _ => Ok(false),
                 }
             }
-            (NS_GF, "general") => self.eval_bool(Some(st), n, n.att("test").unwrap_or("true()"), item()),
+            (NS_GF, "general") => {
+                self.eval_bool(Some(st), n, n.att("test").unwrap_or("true()"), item())
+            }
             (NS_MF, _) => {
-                let var = n.att("variable").and_then(|v| xp::resolve_qname_nodefault(n, v));
+                let var = n
+                    .att("variable")
+                    .and_then(|v| xp::resolve_qname_nodefault(n, v));
                 let Some(var) = var else { return Ok(false) };
-                let Some(b) = st.bindings.iter().rev().find(|b| b.name == var) else { return Ok(false) };
+                let Some(b) = st.bindings.iter().rev().find(|b| b.name == var) else {
+                    return Ok(false);
+                };
                 if b.kind != VKind::Fact || b.fallback {
                     return Ok(false);
                 }
@@ -380,14 +533,26 @@ impl<'a> Proc<'a> {
                         None => return Ok(false),
                     }
                 };
-                let match_any = n.att("matchAny").map(|v| v.trim() == "true").unwrap_or(false);
+                let match_any = n
+                    .att("matchAny")
+                    .map(|v| v.trim() == "true")
+                    .unwrap_or(false);
                 if b.bind_seq && b.seq.len() > 1 {
                     if match_any {
-                        return Ok(b.seq.iter().any(|o| self.aspect_match(Some(*o), f, &aspect)));
+                        return Ok(b
+                            .seq
+                            .iter()
+                            .any(|o| self.aspect_match(Some(*o), f, &aspect)));
                     }
                     let first = b.seq[0];
-                    if b.seq.iter().any(|o| !self.aspect_match(Some(first), *o, &aspect)) {
-                        return Err(crate::eval::err("xbrlmfe:inconsistentMatchedVariableSequence", "matched variable sequence has inconsistent aspect values"));
+                    if b.seq
+                        .iter()
+                        .any(|o| !self.aspect_match(Some(first), *o, &aspect))
+                    {
+                        return Err(crate::eval::err(
+                            "xbrlmfe:inconsistentMatchedVariableSequence",
+                            "matched variable sequence has inconsistent aspect values",
+                        ));
                     }
                 }
                 if fi.tuple && !matches!(aspect, Aspect::Concept | Aspect::Location) {
@@ -399,30 +564,60 @@ impl<'a> Proc<'a> {
                 if fi.tuple {
                     return Ok(false);
                 }
-                let Some(ctx) = self.ctx_of(f) else { return Ok(false) };
+                let Some(ctx) = self.ctx_of(f) else {
+                    return Ok(false);
+                };
                 match local {
                     "period" => {
                         let px = self.period_x(f);
-                        self.eval_bool(Some(st), n, n.att("test").unwrap_or("true()"), px.map(|x| Item::Node(self.tree.node(x))))
+                        self.eval_bool(
+                            Some(st),
+                            n,
+                            n.att("test").unwrap_or("true()"),
+                            px.map(|x| Item::Node(self.tree.node(x))),
+                        )
                     }
                     "forever" => Ok(matches!(ctx.period, Period::Forever)),
                     "periodStart" | "periodEnd" | "periodInstant" => {
                         let end = local != "periodStart";
-                        let Some(want) = self.eval_filter_datetime(st, n, f, end)? else { return Ok(false) };
+                        let Some(want) = self.eval_filter_datetime(st, n, f, end)? else {
+                            return Ok(false);
+                        };
                         Ok(match (&ctx.period, local) {
-                            (Period::Duration { start, .. }, "periodStart") => start.secs == want.secs && start.nanos == want.nanos,
-                            (Period::Duration { end, .. }, "periodEnd") => end.secs == want.secs && end.nanos == want.nanos,
-                            (Period::Instant(i), "periodInstant") => i.secs == want.secs && i.nanos == want.nanos,
+                            (Period::Duration { start, .. }, "periodStart") => {
+                                start.secs == want.secs && start.nanos == want.nanos
+                            }
+                            (Period::Duration { end, .. }, "periodEnd") => {
+                                end.secs == want.secs && end.nanos == want.nanos
+                            }
+                            (Period::Instant(i), "periodInstant") => {
+                                i.secs == want.secs && i.nanos == want.nanos
+                            }
                             _ => false,
                         })
                     }
                     "instantDuration" => {
-                        let Some(var) = n.att("variable").and_then(|v| xp::resolve_qname_nodefault(n, v)) else { return Ok(false) };
-                        let Some(of) = self.bound_fact(st, &var) else { return Ok(false) };
-                        let Some(octx) = self.ctx_of(of) else { return Ok(false) };
+                        let Some(var) = n
+                            .att("variable")
+                            .and_then(|v| xp::resolve_qname_nodefault(n, v))
+                        else {
+                            return Ok(false);
+                        };
+                        let Some(of) = self.bound_fact(st, &var) else {
+                            return Ok(false);
+                        };
+                        let Some(octx) = self.ctx_of(of) else {
+                            return Ok(false);
+                        };
                         let boundary = n.att("boundary").unwrap_or("end").trim();
                         match (&ctx.period, &octx.period) {
-                            (Period::Instant(i), Period::Duration { start, end }) => Ok(if boundary == "start" { i.secs == start.secs } else { i.secs == end.secs }),
+                            (Period::Instant(i), Period::Duration { start, end }) => {
+                                Ok(if boundary == "start" {
+                                    i.secs == start.secs
+                                } else {
+                                    i.secs == end.secs
+                                })
+                            }
                             _ => Ok(false),
                         }
                     }
@@ -430,13 +625,25 @@ impl<'a> Proc<'a> {
                 }
             }
             (NS_RF, "relativeFilter") => {
-                let Some(var) = n.att("variable").and_then(|v| xp::resolve_qname_nodefault(n, v)) else { return Ok(false) };
-                let Some(ob) = st.bindings.iter().rev().find(|b| b.name == var) else { return Ok(false) };
+                let Some(var) = n
+                    .att("variable")
+                    .and_then(|v| xp::resolve_qname_nodefault(n, v))
+                else {
+                    return Ok(false);
+                };
+                let Some(ob) = st.bindings.iter().rev().find(|b| b.name == var) else {
+                    return Ok(false);
+                };
                 if ob.kind != VKind::Fact || ob.fallback {
                     return Ok(false);
                 }
                 let of = ob.fact;
-                let unc: Vec<Aspect> = vb.defined.difference(&vb.covered).filter(|a| **a != Aspect::Dims).cloned().collect();
+                let unc: Vec<Aspect> = vb
+                    .defined
+                    .difference(&vb.covered)
+                    .filter(|a| **a != Aspect::Dims)
+                    .cloned()
+                    .collect();
                 if !self.aspects_match(of, f, &unc) {
                     return Ok(false);
                 }
@@ -445,7 +652,10 @@ impl<'a> Proc<'a> {
                 }
                 for d in self.dim_aspects(f) {
                     let a = Aspect::Dim(d);
-                    if !vb.covered.contains(&a) && !ob.covered.contains(&a) && !self.aspect_match(of, f, &a) {
+                    if !vb.covered.contains(&a)
+                        && !ob.covered.contains(&a)
+                        && !self.aspect_match(of, f, &a)
+                    {
                         return Ok(false);
                     }
                 }
@@ -456,7 +666,9 @@ impl<'a> Proc<'a> {
                     return Ok(false);
                 }
                 let seg = local == "segment";
-                let Some(ctx) = self.ctx_of(f) else { return Ok(false) };
+                let Some(ctx) = self.ctx_of(f) else {
+                    return Ok(false);
+                };
                 let fr = if seg { ctx.segment } else { ctx.scenario };
                 let Some(fr) = fr else { return Ok(false) };
                 match n.att("test") {
@@ -469,7 +681,15 @@ impl<'a> Proc<'a> {
             }
             (NS_TF, _) => match local {
                 "parentFilter" | "ancestorFilter" => {
-                    let c = child(n, NS_TF, if local == "parentFilter" { "parent" } else { "ancestor" });
+                    let c = child(
+                        n,
+                        NS_TF,
+                        if local == "parentFilter" {
+                            "parent"
+                        } else {
+                            "ancestor"
+                        },
+                    );
                     let Some(c) = c else { return Ok(false) };
                     let names = self.qnames_of(st, c, NS_TF, f)?;
                     let mut p = self.tree.node(fi.x).parent();
@@ -487,13 +707,27 @@ impl<'a> Proc<'a> {
                     Ok(false)
                 }
                 "siblingFilter" => {
-                    let Some(var) = n.att("variable").and_then(|v| xp::resolve_qname_nodefault(n, v)) else { return Ok(false) };
-                    let Some(of) = self.bound_fact(st, &var) else { return Ok(false) };
+                    let Some(var) = n
+                        .att("variable")
+                        .and_then(|v| xp::resolve_qname_nodefault(n, v))
+                    else {
+                        return Ok(false);
+                    };
+                    let Some(of) = self.bound_fact(st, &var) else {
+                        return Ok(false);
+                    };
                     Ok(self.facts[of].parent_x == fi.parent_x)
                 }
                 "locationFilter" => {
-                    let Some(var) = n.att("variable").and_then(|v| xp::resolve_qname_nodefault(n, v)) else { return Ok(false) };
-                    let Some(of) = self.bound_fact(st, &var) else { return Ok(false) };
+                    let Some(var) = n
+                        .att("variable")
+                        .and_then(|v| xp::resolve_qname_nodefault(n, v))
+                    else {
+                        return Ok(false);
+                    };
+                    let Some(of) = self.bound_fact(st, &var) else {
+                        return Ok(false);
+                    };
                     let loc = n.att("location").unwrap_or(".");
                     let r = self.eval_expr(Some(st), n, loc, Some(self.fact_item(of)))?;
                     Ok(r.iter().any(|i| matches!(i, Item::Node(x) if x.idx == fi.x && std::rc::Rc::ptr_eq(&x.doc, &self.tree))))
@@ -506,10 +740,16 @@ impl<'a> Proc<'a> {
                 }
                 match local {
                     "singleMeasure" => {
-                        let Some(m) = child(n, NS_UF, "measure") else { return Ok(false) };
+                        let Some(m) = child(n, NS_UF, "measure") else {
+                            return Ok(false);
+                        };
                         let names = self.qnames_of(st, m, NS_UF, f)?;
-                        let Some(u) = self.unit_of(f) else { return Ok(false) };
-                        Ok(u.denominator.is_empty() && u.numerator.len() == 1 && names.contains(&u.numerator[0]))
+                        let Some(u) = self.unit_of(f) else {
+                            return Ok(false);
+                        };
+                        Ok(u.denominator.is_empty()
+                            && u.numerator.len() == 1
+                            && names.contains(&u.numerator[0]))
                     }
                     "generalMeasures" => {
                         let Some(ui) = fi.unit else { return Ok(false) };
@@ -517,7 +757,12 @@ impl<'a> Proc<'a> {
                         if x == xp::NONE {
                             return Ok(false);
                         }
-                        self.eval_bool(Some(st), n, n.att("test").unwrap_or("true()"), Some(Item::Node(self.tree.node(x))))
+                        self.eval_bool(
+                            Some(st),
+                            n,
+                            n.att("test").unwrap_or("true()"),
+                            Some(Item::Node(self.tree.node(x))),
+                        )
                     }
                     _ => Ok(false),
                 }
@@ -543,8 +788,15 @@ impl<'a> Proc<'a> {
         }
     }
 
-    fn static_dim_qname_for(&self, st: &EvalState, n: Node<'_>, f: usize) -> XResult<Option<QName>> {
-        let Some(d) = child(n, NS_DF, "dimension") else { return Ok(None) };
+    fn static_dim_qname_for(
+        &self,
+        st: &EvalState,
+        n: Node<'_>,
+        f: usize,
+    ) -> XResult<Option<QName>> {
+        let Some(d) = child(n, NS_DF, "dimension") else {
+            return Ok(None);
+        };
         if let Some(q) = child(d, NS_DF, "qname") {
             return Ok(xp::resolve_qname(q, &q.string_value()));
         }
@@ -554,13 +806,25 @@ impl<'a> Proc<'a> {
         Ok(None)
     }
 
-    fn explicit_dim_filter(&self, st: &EvalState, n: Node<'_>, facts: &[usize], cmpl: bool) -> XResult<Vec<usize>> {
+    fn explicit_dim_filter(
+        &self,
+        st: &EvalState,
+        n: Node<'_>,
+        facts: &[usize],
+        cmpl: bool,
+    ) -> XResult<Vec<usize>> {
         let members: Vec<Node<'_>> = n.elements().filter(|c| c.is(NS_DF, "member")).collect();
-        let static_dim = child(n, NS_DF, "dimension").and_then(|d| child(d, NS_DF, "qname")).is_some();
-        let static_members = members.iter().all(|m| child(*m, NS_DF, "qname").is_some() && child(*m, NS_DF, "axis").is_none());
+        let static_dim = child(n, NS_DF, "dimension")
+            .and_then(|d| child(d, NS_DF, "qname"))
+            .is_some();
+        let static_members = members
+            .iter()
+            .all(|m| child(*m, NS_DF, "qname").is_some() && child(*m, NS_DF, "axis").is_none());
         let mut out = Vec::new();
         for &f in facts {
-            let Some(dim) = self.static_dim_qname_for(st, n, f)? else { continue };
+            let Some(dim) = self.static_dim_qname_for(st, n, f)? else {
+                continue;
+            };
             let fi = &self.facts[f];
             let ok = if static_dim && static_members {
                 if fi.tuple || fi.ctx.is_none() {
@@ -573,7 +837,12 @@ impl<'a> Proc<'a> {
                                 true
                             } else {
                                 match v.member() {
-                                    Some(m) => members.iter().any(|mm| child(*mm, NS_DF, "qname").and_then(|q| xp::resolve_qname(q, &q.string_value())).as_ref() == Some(m)),
+                                    Some(m) => members.iter().any(|mm| {
+                                        child(*mm, NS_DF, "qname")
+                                            .and_then(|q| xp::resolve_qname(q, &q.string_value()))
+                                            .as_ref()
+                                            == Some(m)
+                                    }),
                                     None => false,
                                 }
                             }
@@ -591,25 +860,44 @@ impl<'a> Proc<'a> {
                         } else {
                             let mut found = false;
                             for mm in &members {
-                                let target: Option<QName> = if let Some(q) = child(*mm, NS_DF, "qname") {
-                                    xp::resolve_qname(q, &q.string_value())
-                                } else if let Some(v) = child(*mm, NS_DF, "variable") {
-                                    let var = xp::resolve_qname_nodefault(v, &v.string_value());
-                                    var.and_then(|var| self.bound_fact(st, &var)).and_then(|of| self.dim_value(of, &dim)).and_then(|v| v.member().cloned())
-                                } else if let Some(e) = child(*mm, NS_DF, "qnameExpression") {
-                                    self.eval_qname(Some(st), e, &e.string_value(), Some(self.fact_item(f)))?
-                                } else {
-                                    None
-                                };
+                                let target: Option<QName> =
+                                    if let Some(q) = child(*mm, NS_DF, "qname") {
+                                        xp::resolve_qname(q, &q.string_value())
+                                    } else if let Some(v) = child(*mm, NS_DF, "variable") {
+                                        let var = xp::resolve_qname_nodefault(v, &v.string_value());
+                                        var.and_then(|var| self.bound_fact(st, &var))
+                                            .and_then(|of| self.dim_value(of, &dim))
+                                            .and_then(|v| v.member().cloned())
+                                    } else if let Some(e) = child(*mm, NS_DF, "qnameExpression") {
+                                        self.eval_qname(
+                                            Some(st),
+                                            e,
+                                            &e.string_value(),
+                                            Some(self.fact_item(f)),
+                                        )?
+                                    } else {
+                                        None
+                                    };
                                 let Some(target) = target else { continue };
-                                let axis = child(*mm, NS_DF, "axis").map(|a| a.string_value().trim().to_string());
-                                let linkrole = child(*mm, NS_DF, "linkrole").map(|a| a.string_value().trim().to_string());
-                                let arcrole = child(*mm, NS_DF, "arcrole").map(|a| a.string_value().trim().to_string());
-                                if (axis.is_none() || axis.as_deref().map(|a| a.ends_with("-self")).unwrap_or(false)) && target == mem {
+                                let axis = child(*mm, NS_DF, "axis")
+                                    .map(|a| a.string_value().trim().to_string());
+                                let linkrole = child(*mm, NS_DF, "linkrole")
+                                    .map(|a| a.string_value().trim().to_string());
+                                let arcrole = child(*mm, NS_DF, "arcrole")
+                                    .map(|a| a.string_value().trim().to_string());
+                                if (axis.is_none()
+                                    || axis
+                                        .as_deref()
+                                        .map(|a| a.ends_with("-self"))
+                                        .unwrap_or(false))
+                                    && target == mem
+                                {
                                     found = true;
                                     break;
                                 }
-                                if let (Some(axis), Some(lr), Some(ar)) = (&axis, &linkrole, &arcrole) {
+                                if let (Some(axis), Some(lr), Some(ar)) =
+                                    (&axis, &linkrole, &arcrole)
+                                {
                                     if self.is_related(&target, axis, &mem, lr, ar) {
                                         found = true;
                                         break;
@@ -628,7 +916,14 @@ impl<'a> Proc<'a> {
         Ok(out)
     }
 
-    pub fn is_related(&self, from: &QName, axis: &str, to: &QName, linkrole: &str, arcrole: &str) -> bool {
+    pub fn is_related(
+        &self,
+        from: &QName,
+        axis: &str,
+        to: &QName,
+        linkrole: &str,
+        arcrole: &str,
+    ) -> bool {
         let descend = axis.starts_with("descendant");
         let mut frontier = vec![from.clone()];
         let mut seen: BTreeSet<QName> = BTreeSet::new();
@@ -659,7 +954,9 @@ impl<'a> Proc<'a> {
         }
         let c = self.tree.node(cx);
         let ent = c.children().find(|e| e.local_name().as_ref() == "entity")?;
-        let id = ent.children().find(|e| e.local_name().as_ref() == "identifier")?;
+        let id = ent
+            .children()
+            .find(|e| e.local_name().as_ref() == "identifier")?;
         Some(id.idx)
     }
 
@@ -670,11 +967,24 @@ impl<'a> Proc<'a> {
             return None;
         }
         let c = self.tree.node(cx);
-        c.children().find(|e| e.local_name().as_ref() == "period").map(|p| p.idx)
+        c.children()
+            .find(|e| e.local_name().as_ref() == "period")
+            .map(|p| p.idx)
     }
 
-    fn eval_filter_datetime(&self, st: &EvalState, n: Node<'_>, f: usize, end: bool) -> XResult<Option<crossfoot_core::datetime::XDateTime>> {
-        let d = self.eval_atomic(Some(st), n, n.att("date").unwrap_or("()"), Some(self.fact_item(f)))?;
+    fn eval_filter_datetime(
+        &self,
+        st: &EvalState,
+        n: Node<'_>,
+        f: usize,
+        end: bool,
+    ) -> XResult<Option<crossfoot_core::datetime::XDateTime>> {
+        let d = self.eval_atomic(
+            Some(st),
+            n,
+            n.att("date").unwrap_or("()"),
+            Some(self.fact_item(f)),
+        )?;
         let Some(d) = d else { return Ok(None) };
         let time = match n.att("time") {
             Some(t) => self.eval_atomic(Some(st), n, t, Some(self.fact_item(f)))?,
@@ -682,7 +992,9 @@ impl<'a> Proc<'a> {
         };
         let ds = d.to_string_owned();
         let s = match (&d, time) {
-            (Atomic::DateTime(_, at), None) if *at == crossfoot_xpath::xdm::atomic::AT::Date => ds.clone(),
+            (Atomic::DateTime(_, at), None) if *at == crossfoot_xpath::xdm::atomic::AT::Date => {
+                ds.clone()
+            }
             (_, Some(t)) => {
                 let date = ds.split('T').next().unwrap_or(&ds).to_string();
                 format!("{}T{}", date, t.to_string_owned())
@@ -699,7 +1011,13 @@ impl<'a> Proc<'a> {
             (Some(crossfoot_core::Decimals::N(p)), _) => Some(p as f64),
             (None, Some(crossfoot_core::Decimals::Inf)) => Some(f64::INFINITY),
             (None, Some(crossfoot_core::Decimals::N(d))) => {
-                let v: f64 = fact.value.as_deref().unwrap_or("0").trim().parse().unwrap_or(0.0);
+                let v: f64 = fact
+                    .value
+                    .as_deref()
+                    .unwrap_or("0")
+                    .trim()
+                    .parse()
+                    .unwrap_or(0.0);
                 if v == 0.0 {
                     Some(0.0)
                 } else {
@@ -725,9 +1043,18 @@ pub fn regex_search(pattern: &str, s: &str) -> bool {
 
 fn atomic_eq_lex(want: &Atomic, lex: &str, ctx: Node<'_>) -> bool {
     match want {
-        Atomic::QName(q) => xp::resolve_qname(ctx, lex).map(|x| xp::xq(&x) == *q).unwrap_or(false),
-        Atomic::Decimal(_) | Atomic::Integer(..) | Atomic::Double(_) | Atomic::Float(_) => lex.trim().parse::<f64>().map(|v| v == want.to_f64()).unwrap_or(false),
-        Atomic::Boolean(b) => matches!((lex.trim(), b), ("true" | "1", true) | ("false" | "0", false)),
+        Atomic::QName(q) => xp::resolve_qname(ctx, lex)
+            .map(|x| xp::xq(&x) == *q)
+            .unwrap_or(false),
+        Atomic::Decimal(_) | Atomic::Integer(..) | Atomic::Double(_) | Atomic::Float(_) => lex
+            .trim()
+            .parse::<f64>()
+            .map(|v| v == want.to_f64())
+            .unwrap_or(false),
+        Atomic::Boolean(b) => matches!(
+            (lex.trim(), b),
+            ("true" | "1", true) | ("false" | "0", false)
+        ),
         _ => want.to_string_owned().trim() == lex.trim(),
     }
 }

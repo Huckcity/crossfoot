@@ -395,9 +395,19 @@ pub fn node_typed_value(n: &NodeRef) -> Atomic {
                         Some((p, l)) => (p, l),
                         None => ("", s),
                     };
-                    let scope = if n.kind() == NodeKind::Attribute { n.parent() } else { Some(n.clone()) };
-                    let ns = scope.and_then(|e| e.lookup_prefix(p)).filter(|u| !u.is_empty());
-                    Atomic::QName(crate::xml::tree::QName::new(if p.is_empty() { None } else { Some(p) }, ns.as_deref(), l))
+                    let scope = if n.kind() == NodeKind::Attribute {
+                        n.parent()
+                    } else {
+                        Some(n.clone())
+                    };
+                    let ns = scope
+                        .and_then(|e| e.lookup_prefix(p))
+                        .filter(|u| !u.is_empty());
+                    Atomic::QName(crate::xml::tree::QName::new(
+                        if p.is_empty() { None } else { Some(p) },
+                        ns.as_deref(),
+                        l,
+                    ))
                 }
                 Some(t) => crate::xdm::atomic::cast_from_string(&n.string_value(), t, None)
                     .unwrap_or_else(|_| Atomic::Untyped(n.string_value_rc())),

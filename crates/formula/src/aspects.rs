@@ -43,9 +43,26 @@ impl Aspect {
 
 pub fn model_aspects(dimensional: bool) -> Vec<Aspect> {
     if dimensional {
-        vec![Aspect::Concept, Aspect::Period, Aspect::Unit, Aspect::Location, Aspect::Entity, Aspect::Dims, Aspect::NSeg, Aspect::NScen]
+        vec![
+            Aspect::Concept,
+            Aspect::Period,
+            Aspect::Unit,
+            Aspect::Location,
+            Aspect::Entity,
+            Aspect::Dims,
+            Aspect::NSeg,
+            Aspect::NScen,
+        ]
     } else {
-        vec![Aspect::Concept, Aspect::Period, Aspect::Unit, Aspect::Location, Aspect::Entity, Aspect::CSeg, Aspect::CScen]
+        vec![
+            Aspect::Concept,
+            Aspect::Period,
+            Aspect::Unit,
+            Aspect::Location,
+            Aspect::Entity,
+            Aspect::CSeg,
+            Aspect::CScen,
+        ]
     }
 }
 
@@ -91,7 +108,10 @@ pub fn xml_eq(a: Node<'_>, b: Node<'_>) -> bool {
             }
             if x.contains(':') && y.contains(':') {
                 if let (Some(pa), Some(pb)) = (a.parent_element(), b.parent_element()) {
-                    if let (Some(qa), Some(qb)) = (crate::xp::resolve_qname(pa, x), crate::xp::resolve_qname(pb, y)) {
+                    if let (Some(qa), Some(qb)) = (
+                        crate::xp::resolve_qname(pa, x),
+                        crate::xp::resolve_qname(pb, y),
+                    ) {
                         return qa == qb;
                     }
                 }
@@ -102,14 +122,28 @@ pub fn xml_eq(a: Node<'_>, b: Node<'_>) -> bool {
             if a.name() != b.name() {
                 return false;
             }
-            let aa: Vec<_> = a.attributes().iter().filter(|x| &*x.name.ns != crossfoot_core::ns::XSI || &*x.name.local != "schemaLocation").collect();
-            let ba: Vec<_> = b.attributes().iter().filter(|x| &*x.name.ns != crossfoot_core::ns::XSI || &*x.name.local != "schemaLocation").collect();
+            let aa: Vec<_> = a
+                .attributes()
+                .iter()
+                .filter(|x| {
+                    &*x.name.ns != crossfoot_core::ns::XSI || &*x.name.local != "schemaLocation"
+                })
+                .collect();
+            let ba: Vec<_> = b
+                .attributes()
+                .iter()
+                .filter(|x| {
+                    &*x.name.ns != crossfoot_core::ns::XSI || &*x.name.local != "schemaLocation"
+                })
+                .collect();
             if aa.len() != ba.len() {
                 return false;
             }
             for x in &aa {
                 match ba.iter().find(|y| y.name == x.name) {
-                    Some(y) if y.value.trim() == x.value.trim() || qname_attr_eq(a, &x.value, b, &y.value) => {}
+                    Some(y)
+                        if y.value.trim() == x.value.trim()
+                            || qname_attr_eq(a, &x.value, b, &y.value) => {}
                     _ => return false,
                 }
             }
@@ -117,7 +151,9 @@ pub fn xml_eq(a: Node<'_>, b: Node<'_>) -> bool {
             let bc: Vec<_> = b.children().filter(|c| !ignorable(c)).collect();
             if ac.len() != bc.len() {
                 // text split across nodes: compare string values of simple content
-                if ac.iter().all(|c| c.kind() == NodeKind::Text) && bc.iter().all(|c| c.kind() == NodeKind::Text) {
+                if ac.iter().all(|c| c.kind() == NodeKind::Text)
+                    && bc.iter().all(|c| c.kind() == NodeKind::Text)
+                {
                     return a.string_value().trim() == b.string_value().trim();
                 }
                 return false;
@@ -129,7 +165,10 @@ pub fn xml_eq(a: Node<'_>, b: Node<'_>) -> bool {
 }
 
 fn qname_attr_eq(a: Node<'_>, av: &str, b: Node<'_>, bv: &str) -> bool {
-    match (crate::xp::resolve_qname(a, av), crate::xp::resolve_qname(b, bv)) {
+    match (
+        crate::xp::resolve_qname(a, av),
+        crate::xp::resolve_qname(b, bv),
+    ) {
         (Some(x), Some(y)) => av.contains(':') && bv.contains(':') && x == y,
         _ => false,
     }
@@ -167,8 +206,19 @@ impl<'a> Proc<'a> {
         let ctx = self.ctx_of(f)?;
         for d in &ctx.dims {
             match d {
-                DimValue::Explicit { dimension, member, container } if dimension == dim => return Some(DV::Explicit(member.clone(), *container)),
-                DimValue::Typed { dimension, value, canonical, container } if dimension == dim => return Some(DV::Typed(canonical.clone(), *value, *container)),
+                DimValue::Explicit {
+                    dimension,
+                    member,
+                    container,
+                } if dimension == dim => return Some(DV::Explicit(member.clone(), *container)),
+                DimValue::Typed {
+                    dimension,
+                    value,
+                    canonical,
+                    container,
+                } if dimension == dim => {
+                    return Some(DV::Typed(canonical.clone(), *value, *container))
+                }
                 _ => {}
             }
         }
@@ -188,10 +238,16 @@ impl<'a> Proc<'a> {
 
     /// Non-dimensional children of the segment (`seg`) or scenario.
     pub fn non_dim_nodes(&self, f: usize, seg: bool) -> Vec<Node<'a>> {
-        let Some(ctx) = self.ctx_of(f) else { return vec![] };
+        let Some(ctx) = self.ctx_of(f) else {
+            return vec![];
+        };
         let frag = if seg { ctx.segment } else { ctx.scenario };
         let Some(fr) = frag else { return vec![] };
-        self.inst.node(fr).elements().filter(|e| &*e.name().ns != crossfoot_core::ns::XBRLDI).collect()
+        self.inst
+            .node(fr)
+            .elements()
+            .filter(|e| &*e.name().ns != crossfoot_core::ns::XBRLDI)
+            .collect()
     }
 
     pub fn container_node(&self, f: usize, seg: bool) -> Option<Node<'a>> {
@@ -220,13 +276,17 @@ impl<'a> Proc<'a> {
         if *a == Aspect::Unit {
             return units_equal(self.unit_of(f1), self.unit_of(f2));
         }
-        let (Some(c1), Some(c2)) = (self.ctx_of(f1), self.ctx_of(f2)) else { return false };
+        let (Some(c1), Some(c2)) = (self.ctx_of(f1), self.ctx_of(f2)) else {
+            return false;
+        };
         if std::ptr::eq(c1, c2) {
             return true;
         }
         match a {
             Aspect::Period => c1.period == c2.period,
-            Aspect::Entity => c1.entity_scheme == c2.entity_scheme && c1.entity_id.trim() == c2.entity_id.trim(),
+            Aspect::Entity => {
+                c1.entity_scheme == c2.entity_scheme && c1.entity_id.trim() == c2.entity_id.trim()
+            }
             Aspect::CSeg | Aspect::CScen => {
                 let seg = *a == Aspect::CSeg;
                 match (self.container_node(f1, seg), self.container_node(f2, seg)) {

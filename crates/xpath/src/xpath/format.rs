@@ -590,7 +590,13 @@ impl Default for DecimalFormat {
 
 pub fn format_number_fn(c: &mut Ctx, a: &[Seq], fmt: Option<Rc<str>>) -> XResult<Seq> {
     let df = match &fmt {
-        None => c.env.decimal_formats.borrow().get("").cloned().unwrap_or_default(),
+        None => c
+            .env
+            .decimal_formats
+            .borrow()
+            .get("")
+            .cloned()
+            .unwrap_or_default(),
         Some(name) => c
             .env
             .decimal_formats
