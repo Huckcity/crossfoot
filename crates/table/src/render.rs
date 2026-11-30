@@ -307,7 +307,14 @@ impl<'a> Renderer<'a> {
                 .collect();
             let mut leaves = Vec::new();
             let trees: Vec<&Vec<SNode>> = bds.iter().map(|(_, t)| t).collect();
-            lay_breakdowns(&trees, &depths, 0, &mut groups, &mut Vec::new(), &mut leaves);
+            if trees.iter().any(|t| t.is_empty()) {
+                // the Cartesian product with an empty breakdown is empty
+                for g in groups.iter_mut() {
+                    g.rows.clear();
+                }
+            } else {
+                lay_breakdowns(&trees, &depths, 0, &mut groups, &mut Vec::new(), &mut leaves);
+            }
             groups.retain(|g| !(g.rows.is_empty() && g.label.is_none()));
             lt.headers.push(AxisHeaders { axis, groups });
             axis_leaves.insert(axis, leaves);
