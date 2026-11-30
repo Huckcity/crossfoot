@@ -15,6 +15,10 @@ use crate::filters;
 use crate::layout::*;
 use crate::xp::{self, Env};
 
+thread_local! {
+    static DEFAULTS: std::cell::RefCell<BTreeMap<QName, QName>> = std::cell::RefCell::new(BTreeMap::new());
+}
+
 pub const XFI_ROOT: &str = "{http://www.xbrl.org/2008/function/instance}root";
 
 /// A structural node.
@@ -226,6 +230,7 @@ impl<'a> Renderer<'a> {
             axes.entry(*axis).or_default().push((*b, tree));
         }
         let mut lt = LayoutTable::default();
+        DEFAULTS.with(|d| *d.borrow_mut() = self.defaults.clone());
         let mut axis_leaves: HashMap<Axis, Vec<Vec<&SNode>>> = HashMap::new();
         let mut empty_breakdown = false;
         for axis in [Axis::Z, Axis::Y, Axis::X] {
@@ -1315,7 +1320,7 @@ fn lay_node<'n>(
         cell.rollup = n.rollup;
         if !n.rollup {
             cell.labels = n.labels.clone();
-            cell.constraints = header_constraints(n);
+            cell.constraints = header_constraints(n, &DEFAULTS.with(|d| d.borrow().clone()));
         }
     }
     span
@@ -1330,7 +1335,7 @@ fn tag_order(t: &Option<String>) -> u8 {
     }
 }
 
-fn header_constraints(n: &SNode) -> Vec<Constraint> {
+fn header_constraints(n: &SNode, defaults: &BTreeMap<QName, QName>) -> Vec<Constraint> {
     let mut sets: Vec<&(Option<String>, Vec<(Aspect, AVal)>)> = n.sets.iter().collect();
     sets.sort_by_key(|(t, _)| tag_order(t));
     let mut out = Vec::new();
@@ -1338,7 +1343,11 @@ fn header_constraints(n: &SNode) -> Vec<Constraint> {
         let mut vals: Vec<&(Aspect, AVal)> = vals.iter().collect();
         vals.sort_by_key(|(a, _)| a.sort_key());
         for (a, v) in vals {
-            out.push(Constraint { tag: tag.clone(), aspect: a.name(), value: v.constraint_value() });
+            let value = match (a, v) {
+                (Aspect::Dim(d), AVal::QName(m)) if defaults.get(d) == Some(m) => ConstraintValue::Empty,
+                _ => v.constraint_value(),
+            };
+            out.push(Constraint { tag: tag.clone(), aspect: a.name(), value });
         }
     }
     let _ = n.covers();
