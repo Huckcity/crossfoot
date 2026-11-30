@@ -32,6 +32,11 @@ fn main() {
         let t2 = Instant::now();
         facts += set.instances.iter().map(|i| i.facts.len()).sum::<usize>();
         diags += set.diags.len();
+        for d in &set.diags {
+            if std::env::var("IXTIME_DIAGS").is_ok() {
+                println!("{}\t{}", f.rsplit('/').next().unwrap_or(""), d);
+            }
+        }
         parse_t += (t1 - t0).as_secs_f64();
         let l = (t2 - t1).as_secs_f64();
         load_t += l;

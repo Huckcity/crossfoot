@@ -1072,6 +1072,69 @@ fn duration(s: &str, unit: char) -> R {
     })
 }
 
+/// "two years and six months", "1 year, 3 days" → `P2Y6M`, `P1Y3D` (weeks become days).
+fn duration_words(s: &str) -> R {
+    let t = s.trim().to_lowercase();
+    if matches!(t.as_str(), "no" | "none" | "nil" | "zero") {
+        return Ok("P0D".into());
+    }
+    let (mut y, mut m, mut d) = (0u128, 0u128, 0u128);
+    let mut any = false;
+    let mut pending: Vec<&str> = Vec::new();
+    for w in t
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|w| !w.is_empty())
+    {
+        let unit = match w {
+            "year" | "years" => Some('Y'),
+            "month" | "months" => Some('M'),
+            "week" | "weeks" => Some('W'),
+            "day" | "days" => Some('D'),
+            _ => None,
+        };
+        match unit {
+            None => {
+                if w != "and" {
+                    pending.push(w);
+                }
+            }
+            Some(u) => {
+                let words = pending.join(" ");
+                pending.clear();
+                let n: u128 = if words.chars().all(|c| c.is_ascii_digit()) && !words.is_empty() {
+                    words.parse().map_err(|_| Invalid)?
+                } else {
+                    words_to_number(&words)
+                        .ok_or(Invalid)?
+                        .parse()
+                        .map_err(|_| Invalid)?
+                };
+                any = true;
+                match u {
+                    'Y' => y += n,
+                    'M' => m += n,
+                    'W' => d += 7 * n,
+                    _ => d += n,
+                }
+            }
+        }
+    }
+    if !any || !pending.is_empty() {
+        return Err(Invalid);
+    }
+    let mut out = String::from("P");
+    if y > 0 {
+        out.push_str(&format!("{}Y", y));
+    }
+    if m > 0 {
+        out.push_str(&format!("{}M", m));
+    }
+    if d > 0 || out.len() == 1 {
+        out.push_str(&format!("{}D", d));
+    }
+    Ok(out)
+}
+
 fn sec(name: &str, s: &str) -> R {
     let t = s.trim();
     match name {
@@ -1084,6 +1147,7 @@ fn sec(name: &str, s: &str) -> R {
         "durweek" => duration(t, 'W'),
         "durday" => duration(t, 'D'),
         "durhour" => duration(t, 'H'),
+        "durwordsen" => duration_words(t),
         "boolballotbox" => match t {
             "☐" => Ok("false".into()),
             "☑" | "☒" => Ok("true".into()),
@@ -1461,6 +1525,225 @@ mod tests {
             "2023-12-31",
         );
         ok(IXT_SEC, "numinf", "x", "INF");
+        ok(IXT_SEC, "durwordsen", "two years and six months", "P2Y6M");
+        ok(IXT_SEC, "durwordsen", "1 year, 2 weeks", "P1Y14D");
+        ok(IXT_SEC, "durwordsen", "none", "P0D");
+        bad(IXT_SEC, "durwordsen", "a while");
+    }
+
+    #[test]
+    fn no_panics_on_odd_input() {
+        const NAMES: &[&str] = &[
+            "1st",
+            "2nd",
+            "3rd",
+            "boolballotbox",
+            "booleanfalse",
+            "booleantrue",
+            "calindaymonthyear",
+            "date-day-month",
+            "date-day-month-year",
+            "date-day-monthname-bg",
+            "date-day-monthname-cs",
+            "date-day-monthname-cy",
+            "date-day-monthname-da",
+            "date-day-monthname-de",
+            "date-day-monthname-el",
+            "date-day-monthname-en",
+            "date-day-monthname-es",
+            "date-day-monthname-et",
+            "date-day-monthname-fi",
+            "date-day-monthname-fr",
+            "date-day-monthname-hr",
+            "date-day-monthname-it",
+            "date-day-monthname-lv",
+            "date-day-monthname-nl",
+            "date-day-monthname-no",
+            "date-day-monthname-pl",
+            "date-day-monthname-pt",
+            "date-day-monthname-ro",
+            "date-day-monthname-sk",
+            "date-day-monthname-sl",
+            "date-day-monthname-sv",
+            "date-day-monthname-year-bg",
+            "date-day-monthname-year-cs",
+            "date-day-monthname-year-cy",
+            "date-day-monthname-year-da",
+            "date-day-monthname-year-de",
+            "date-day-monthname-year-el",
+            "date-day-monthname-year-en",
+            "date-day-monthname-year-es",
+            "date-day-monthname-year-et",
+            "date-day-monthname-year-fi",
+            "date-day-monthname-year-fr",
+            "date-day-monthname-year-hi",
+            "date-day-monthname-year-hr",
+            "date-day-monthname-year-it",
+            "date-day-monthname-year-nl",
+            "date-day-monthname-year-no",
+            "date-day-monthname-year-pl",
+            "date-day-monthname-year-pt",
+            "date-day-monthname-year-ro",
+            "date-day-monthname-year-sk",
+            "date-day-monthname-year-sl",
+            "date-day-monthname-year-sv",
+            "date-day-monthroman",
+            "date-day-monthroman-year",
+            "date-ind-day-monthname-year-hi",
+            "date-jpn-era-year-month",
+            "date-jpn-era-year-month-day",
+            "date-month-day",
+            "date-month-day-year",
+            "date-month-year",
+            "date-monthname-day-en",
+            "date-monthname-day-hu",
+            "date-monthname-day-lt",
+            "date-monthname-day-year-en",
+            "date-monthname-year-bg",
+            "date-monthname-year-cs",
+            "date-monthname-year-cy",
+            "date-monthname-year-da",
+            "date-monthname-year-de",
+            "date-monthname-year-el",
+            "date-monthname-year-en",
+            "date-monthname-year-es",
+            "date-monthname-year-et",
+            "date-monthname-year-fi",
+            "date-monthname-year-fr",
+            "date-monthname-year-hi",
+            "date-monthname-year-hr",
+            "date-monthname-year-it",
+            "date-monthname-year-nl",
+            "date-monthname-year-no",
+            "date-monthname-year-pl",
+            "date-monthname-year-pt",
+            "date-monthname-year-ro",
+            "date-monthname-year-sk",
+            "date-monthname-year-sl",
+            "date-monthname-year-sv",
+            "date-monthroman-year",
+            "date-year-day-monthname-lv",
+            "date-year-month",
+            "date-year-month-day",
+            "date-year-monthname-day-hu",
+            "date-year-monthname-day-lt",
+            "date-year-monthname-en",
+            "date-year-monthname-hu",
+            "date-year-monthname-lt",
+            "date-year-monthname-lv",
+            "datedaymonth",
+            "datedaymonthdk",
+            "datedaymonthen",
+            "datedaymonthyear",
+            "datedaymonthyeardk",
+            "datedaymonthyearen",
+            "datedaymonthyearin",
+            "datedoteu",
+            "datedotus",
+            "dateerayearmonthdayjp",
+            "dateerayearmonthjp",
+            "datelongdaymonthuk",
+            "datelongmonthdayus",
+            "datelongmonthyear",
+            "datelonguk",
+            "datelongus",
+            "datelongyearmonth",
+            "datemonthday",
+            "datemonthdayen",
+            "datemonthdayyear",
+            "datemonthdayyearen",
+            "datemonthyear",
+            "datemonthyeardk",
+            "datemonthyearen",
+            "datemonthyearin",
+            "datequarterend",
+            "dateshortdaymonthuk",
+            "dateshortmonthdayus",
+            "dateshortmonthyear",
+            "dateshortuk",
+            "dateshortus",
+            "dateshortyearmonth",
+            "dateslashdaymontheu",
+            "dateslasheu",
+            "dateslashmonthdayus",
+            "dateslashus",
+            "dateyearmonthcjk",
+            "dateyearmonthday",
+            "dateyearmonthdaycjk",
+            "dateyearmonthen",
+            "durday",
+            "durhour",
+            "durmonth",
+            "durweek",
+            "duryear",
+            "first",
+            "fixed-empty",
+            "fixed-false",
+            "fixed-true",
+            "fixed-zero",
+            "nocontent",
+            "num-comma-decimal",
+            "num-comma-decimal-apos",
+            "num-dot-decimal",
+            "num-dot-decimal-apos",
+            "num-unit-decimal",
+            "num-unit-decimal-apos",
+            "num-word-en",
+            "numcomma",
+            "numcommadecimal",
+            "numcommadot",
+            "numdash",
+            "numdotcomma",
+            "numdotdecimal",
+            "numdotdecimalin",
+            "numinf",
+            "numnan",
+            "numneginf",
+            "numspacecomma",
+            "numspacedot",
+            "numunitdecimal",
+            "numunitdecimalin",
+            "numwordsen",
+            "q1",
+            "q2",
+            "q3",
+            "second",
+            "third",
+            "yesnoballotbox",
+            "zerodash",
+        ];
+        let inputs = [
+            "",
+            " ",
+            "-",
+            "0",
+            "1",
+            "00/00/00",
+            "99.99.9999",
+            "1 2 3",
+            "31 Foo 2024",
+            "a b c d",
+            "１２３",
+            "३१ जनवरी",
+            "1,2,3.4.5",
+            "2024年13月40日",
+            "XIII 2024",
+            "IV",
+            "--",
+            ".",
+            ",",
+            "12 . 34",
+            "9999999999999999999999 December 99999",
+            "元年",
+            "\u{a0}1\u{a0}",
+        ];
+        for ns in [IXT0, IXT1, IXT2, IXT3, IXT4, IXT5, IXT_SEC] {
+            for n in NAMES {
+                for i in inputs {
+                    let _ = apply(&QName::new(ns, n), i);
+                }
+            }
+        }
     }
 
     #[test]
