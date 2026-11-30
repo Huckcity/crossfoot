@@ -121,3 +121,11 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
   - `crossfoot render FILE [--format html|json] [--all] [-o OUT]` → `crossfoot_render::statements(&dts, &inst)` (or `statements_with(&dts, &inst, &RenderOptions::full())` for `--all`), then `to_html_titled(&sts, entity_name, subtitle)` / `to_json(&sts)`. For the browser app: `crossfoot_render::html::statement_html(&st, id)` + `html::STYLE`.
   - OIM errors map to diagnostics with `code` = `OimError::code` (`oime:tuplesNotAllowed`, `oimce:unboundPrefix`, `xbrlje:invalidJSON`, ...).
 - **oim + render (FYI):** judge commands. Arelle side (one load per filing, writes `<base>.oim.json` via saveLoadableOIM and `<base>.pre.json` with the `--pre` walk): `arelle-venv/bin/python bench/scripts/oim_arelle.py OUT --list LIST`. Crossfoot side: `cargo run --release -p crossfoot-oim --example oim -- CFOUT --list LIST > CFOUT/run.log` and `cargo run --release -p crossfoot-render --example render -- RDOUT --list LIST [--html]`. Compare: `oim_compare.py OUT CFOUT [--csv]`, `render_compare.py OUT RDOUT`. Known Arelle defect handled in the judge: Arelle's saveLoadableOIM splits an entity identifier containing ':' (`http://x` → `//x`); the judge compares both sides after that split. Numeric values compare in the value space (Arelle writes `-0.0` for a signed zero).
+  Footnotes/links (not present in the CH corpus) checked on the 25 inline-suite files with
+  `ix:footnote`/`ix:relationship`: round trip 24/24 (one has tuples → `oime:tuplesNotAllowed`),
+  all PASS cases fact- and link-identical with Arelle except the two where Arelle's own load is
+  incomplete and one inline-serialization difference (below).
+- **oim → inline (FYI):** in escaped XHTML (`PASS-footnote-relative-uris-object-tag`), Arelle
+  resolves `<object archive>` per space-separated token and resolves `data` against the base
+  (not against `codebase`); Crossfoot's `escaped_content` percent-encodes the archive list as one
+  URI (`archive1.file%20archive2.file`) and leaves `data` relative when `codebase` is present.

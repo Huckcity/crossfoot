@@ -472,7 +472,12 @@ pub fn build(dts: &Dts, inst: &Instance) -> OimReport {
         let n = &inst.footnotes[i];
         facts.push(OimFact {
             id: note_ids[i].clone(),
-            value: Some(n.content.clone()),
+            // Arelle (viewText) trims the footnote content
+            value: Some(
+                n.content
+                    .trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r'))
+                    .to_string(),
+            ),
             concept: "xbrl:note".into(),
             language: n.lang.as_ref().map(|l| l.to_ascii_lowercase()),
             note_id: Some(note_ids[i].clone()),
@@ -480,16 +485,15 @@ pub fn build(dts: &Dts, inst: &Instance) -> OimReport {
         });
     }
 
-    let mut taxonomy: Vec<String> = inst
-        .schema_refs
-        .iter()
-        .map(|s| relative_to(&inst.uri, s))
-        .collect();
+    // absolute URIs: the report may be saved anywhere
+    let mut taxonomy: Vec<String> = inst.schema_refs.iter().map(|s| s.to_string()).collect();
     taxonomy.extend(
         inst.role_refs
             .iter()
             .chain(inst.arcrole_refs.iter())
-            .map(|(_, href)| href.split('#').next().unwrap_or("").to_string()),
+            .map(|(_, href)| {
+                crossfoot_core::xml::resolve_uri(&inst.uri, href.split('#').next().unwrap_or(""))
+            }),
     );
     taxonomy.sort();
     taxonomy.dedup();

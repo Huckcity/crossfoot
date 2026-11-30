@@ -349,12 +349,6 @@ pub fn to_xml(p: &Parsed, dts: Option<&Dts>) -> Result<String, OimError> {
                     dims_xml.push_str(&format!("</{di}:typedMember>"));
                 }
                 None => {
-                    if dts.is_some() && ddecl.is_none() {
-                        return Err(OimError {
-                            code: "oime:unknownDimension".into(),
-                            message: format!("dimension {} is not in the taxonomy", d),
-                        });
-                    }
                     let m = v.clone().unwrap_or_default();
                     names.expand(&m)?;
                     dims_xml.push_str(&format!(
