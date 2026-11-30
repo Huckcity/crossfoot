@@ -992,7 +992,7 @@ fn same_member(a: &FactRec<'_>, b: &FactRec<'_>) -> bool {
         let mut v: Vec<(QName, String)> = n
             .attributes()
             .iter()
-            .filter(|a| !(a.name.ns.is_empty() && &*a.name.local == "order"))
+            .filter(|a| !(a.name.ns.is_empty() && matches!(&*a.name.local, "order" | "tupleRef")))
             .map(|a| (a.name.clone(), collapse(&a.value)))
             .collect();
         v.sort_by(|x, y| x.0.cmp(&y.0));
@@ -1261,16 +1261,6 @@ fn build_fact<'a>(
                 }
             }
             if nil {
-                if n.first_child().is_some()
-                    && n.children()
-                        .any(|c| c.is_element() || !c.text().unwrap_or("").trim().is_empty())
-                {
-                    diags.push(d(
-                        schema::CVC_ELT_1,
-                        "a nil ix:nonFraction must be empty",
-                        n,
-                    ));
-                }
                 if let Some(f) = &format {
                     let _ = numeric_term(n, "", &Some(f.clone()), None, false, diags);
                 }
@@ -1469,3 +1459,7 @@ fn collect_fraction_terms<'a>(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "extract_tests.rs"]
+mod tests;

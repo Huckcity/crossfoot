@@ -21,6 +21,7 @@ pub(crate) const CVC_DATATYPE: &str =
     "xbrl.core.xml.SchemaValidationError.cvc-datatype-valid_1_2_1";
 pub(crate) const CVC_MINLENGTH: &str = "xbrl.core.xml.SchemaValidationError.cvc-minLength-valid";
 pub(crate) const CVC_ELT_1: &str = "xbrl.core.xml.SchemaValidationError.cvc-elt_1";
+pub(crate) const CVC_ELT_3_2_1: &str = "xbrl.core.xml.SchemaValidationError.cvc-elt_3_2_1";
 
 pub(crate) fn is_ix_ns(s: &str) -> bool {
     s == ns::IX11 || s == ns::IX10
@@ -392,6 +393,21 @@ fn check_ix_element(n: Node<'_>, diags: &mut Vec<Diagnostic>) {
             ));
         }
     }
+    // a nil element must be empty (cvc-elt.3.2.1)
+    if is_base_class(local)
+        && matches!(
+            n.attr(ns::XSI, "nil").map(str::trim),
+            Some("true") | Some("1")
+        )
+        && n.children()
+            .any(|c| c.is_element() || (c.is_text() && !c.text().unwrap_or("").trim().is_empty()))
+    {
+        diags.push(err(
+            CVC_ELT_3_2_1,
+            format!("nil ix:{} must be empty", local),
+            n,
+        ));
+    }
     // placement: what may contain this element
     let parent = n.parent_element();
     let placement_ok = match local {
@@ -721,6 +737,10 @@ pub(crate) fn resolve_format(n: Node<'_>, v: &str) -> Option<QName> {
     }
     n.resolve_qname(v, true).or_else(|| {
         let (p, l) = v.split_once(':').unwrap_or(("", v));
-        Some(QName::with_prefix(&format!("urn:crossfoot:unbound-prefix:{}", p), l, p))
+        Some(QName::with_prefix(
+            &format!("urn:crossfoot:unbound-prefix:{}", p),
+            l,
+            p,
+        ))
     })
 }
