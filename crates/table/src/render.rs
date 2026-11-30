@@ -1208,17 +1208,8 @@ impl<'a> Renderer<'a> {
         let filters = self.model.aspect_filters.get(&r).cloned().unwrap_or_default();
         let mut groups: Vec<(AVal, Vec<usize>)> = Vec::new();
         for (fi, f) in facts.iter().enumerate() {
-            // facts must match the constraints of the ancestors on this breakdown
+            // values come from all (table-filtered) facts, not only those matching ancestors
             let mut ok = true;
-            for (a, v) in inherited {
-                if !matches(a, v, &f.value(a, &self.defaults), &self.defaults) {
-                    ok = false;
-                    break;
-                }
-            }
-            if !ok {
-                continue;
-            }
             for (fr, compl) in &filters {
                 if filters::matches(self, *fr, f) == *compl {
                     ok = false;
