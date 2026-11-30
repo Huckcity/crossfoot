@@ -61,6 +61,7 @@ fn alt_eq(a: &str, b: &str) -> bool {
 #[wasm_bindgen]
 pub struct Session {
     resolver: Arc<PageResolver>,
+    engine: Engine,
 }
 
 #[derive(Serialize)]
@@ -106,7 +107,9 @@ struct RunOut {
 impl Session {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Session {
-        Session { resolver: Arc::new(PageResolver::default()) }
+        let resolver = Arc::new(PageResolver::default());
+        let engine = Engine::new(resolver.clone() as Arc<dyn Resolver>);
+        Session { resolver, engine }
     }
 
     /// Add a document (the filing, or a fetched taxonomy file) under its absolute URI.
@@ -125,7 +128,8 @@ impl Session {
         let t0 = now();
         let entries: Vec<String> = serde_json::from_str(entries).unwrap_or_default();
         self.resolver.missing.lock().unwrap().clear();
-        let engine = Engine::new(self.resolver.clone() as Arc<dyn Resolver>);
+        self.engine.cache.forget_errors();
+        let engine = &self.engine;
         let loaded = engine.load(&entries);
         let missing: Vec<String> = self.resolver.missing.lock().unwrap().iter().filter(|u| u.starts_with("http")).cloned().collect();
         if !missing.is_empty() {

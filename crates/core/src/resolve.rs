@@ -253,6 +253,10 @@ impl DocCache {
     pub fn len(&self) -> usize {
         self.docs.lock().unwrap().len()
     }
+    /// Drop cached failures (e.g. documents that were missing and have since been supplied).
+    pub fn forget_errors(&self) {
+        self.docs.lock().unwrap().retain(|_, r| r.is_ok());
+    }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
