@@ -16,10 +16,16 @@ pub struct Decimal {
 
 impl Decimal {
     pub fn zero() -> Decimal {
-        Decimal { mantissa: BigInt::zero(), scale: 0 }
+        Decimal {
+            mantissa: BigInt::zero(),
+            scale: 0,
+        }
     }
     pub fn from_i64(v: i64) -> Decimal {
-        Decimal { mantissa: BigInt::from(v), scale: 0 }
+        Decimal {
+            mantissa: BigInt::from(v),
+            scale: 0,
+        }
     }
     pub fn from_f64(f: f64) -> Option<Decimal> {
         if !f.is_finite() {
@@ -51,11 +57,21 @@ impl Decimal {
             return None;
         }
         let digits = format!("{}{}", int, frac);
-        let mut m: BigInt = if digits.is_empty() { BigInt::zero() } else { digits.parse().ok()? };
+        let mut m: BigInt = if digits.is_empty() {
+            BigInt::zero()
+        } else {
+            digits.parse().ok()?
+        };
         if neg {
             m = -m;
         }
-        Some(Decimal { mantissa: m, scale: frac.len() as i64 }.normalize())
+        Some(
+            Decimal {
+                mantissa: m,
+                scale: frac.len() as i64,
+            }
+            .normalize(),
+        )
     }
 
     /// Parse decimal or scientific (`1.5E3`) notation (xs:float/xs:double lexical without INF/NaN).
@@ -65,7 +81,13 @@ impl Decimal {
             Some(i) => {
                 let base = Decimal::parse(&s[..i])?;
                 let exp: i64 = s[i + 1..].trim_start_matches('+').parse().ok()?;
-                Some(Decimal { mantissa: base.mantissa, scale: base.scale - exp }.normalize())
+                Some(
+                    Decimal {
+                        mantissa: base.mantissa,
+                        scale: base.scale - exp,
+                    }
+                    .normalize(),
+                )
             }
             None => Decimal::parse(s),
         }
@@ -99,10 +121,16 @@ impl Decimal {
         self.mantissa.sign() == Sign::Minus
     }
     pub fn abs(&self) -> Decimal {
-        Decimal { mantissa: self.mantissa.abs(), scale: self.scale }
+        Decimal {
+            mantissa: self.mantissa.abs(),
+            scale: self.scale,
+        }
     }
     pub fn neg(&self) -> Decimal {
-        Decimal { mantissa: -self.mantissa.clone(), scale: self.scale }
+        Decimal {
+            mantissa: -self.mantissa.clone(),
+            scale: self.scale,
+        }
     }
     fn align(a: &Decimal, b: &Decimal) -> (BigInt, BigInt, i64) {
         let s = a.scale.max(b.scale);
@@ -112,14 +140,26 @@ impl Decimal {
     }
     pub fn add(&self, o: &Decimal) -> Decimal {
         let (a, b, s) = Decimal::align(self, o);
-        Decimal { mantissa: a + b, scale: s }.normalize()
+        Decimal {
+            mantissa: a + b,
+            scale: s,
+        }
+        .normalize()
     }
     pub fn sub(&self, o: &Decimal) -> Decimal {
         let (a, b, s) = Decimal::align(self, o);
-        Decimal { mantissa: a - b, scale: s }.normalize()
+        Decimal {
+            mantissa: a - b,
+            scale: s,
+        }
+        .normalize()
     }
     pub fn mul(&self, o: &Decimal) -> Decimal {
-        Decimal { mantissa: &self.mantissa * &o.mantissa, scale: self.scale + o.scale }.normalize()
+        Decimal {
+            mantissa: &self.mantissa * &o.mantissa,
+            scale: self.scale + o.scale,
+        }
+        .normalize()
     }
     /// Division to `digits` fractional digits (round half even).
     pub fn div(&self, o: &Decimal, digits: i64) -> Option<Decimal> {
@@ -134,11 +174,21 @@ impl Decimal {
             &self.mantissa / BigInt::from(10).pow((-shift) as u32)
         };
         let q = num / &o.mantissa;
-        Some(Decimal { mantissa: q, scale: digits + 1 }.round_half_even(digits))
+        Some(
+            Decimal {
+                mantissa: q,
+                scale: digits + 1,
+            }
+            .round_half_even(digits),
+        )
     }
     /// Multiply by 10^n.
     pub fn scale_pow10(&self, n: i64) -> Decimal {
-        Decimal { mantissa: self.mantissa.clone(), scale: self.scale - n }.normalize()
+        Decimal {
+            mantissa: self.mantissa.clone(),
+            scale: self.scale - n,
+        }
+        .normalize()
     }
 
     /// Round to `decimals` fractional digits (negative = tens, hundreds...), half to even.
@@ -170,7 +220,11 @@ impl Decimal {
         if self.is_negative() {
             q = -q;
         }
-        Decimal { mantissa: q, scale: decimals }.normalize()
+        Decimal {
+            mantissa: q,
+            scale: decimals,
+        }
+        .normalize()
     }
     /// Truncate toward zero to `decimals` digits.
     pub fn truncate(&self, decimals: i64) -> Decimal {
@@ -179,7 +233,11 @@ impl Decimal {
         }
         let p = BigInt::from(10).pow((self.scale - decimals) as u32);
         let q = &self.mantissa / p; // BigInt division truncates toward zero
-        Decimal { mantissa: q, scale: decimals }.normalize()
+        Decimal {
+            mantissa: q,
+            scale: decimals,
+        }
+        .normalize()
     }
 
     /// Canonical `xs:decimal` text (no exponent, no trailing zeros, "0" for zero).
@@ -197,7 +255,11 @@ impl Decimal {
         } else {
             let sc = self.scale as usize;
             if digits.len() > sc {
-                format!("{}.{}", &digits[..digits.len() - sc], &digits[digits.len() - sc..])
+                format!(
+                    "{}.{}",
+                    &digits[..digits.len() - sc],
+                    &digits[digits.len() - sc..]
+                )
             } else {
                 format!("0.{}{}", "0".repeat(sc - digits.len()), digits)
             }
@@ -271,13 +333,41 @@ mod tests {
         assert_eq!(Decimal::parse("5.").unwrap().canonical(), "5");
         assert!(Decimal::parse("1e3").is_none());
         assert_eq!(Decimal::parse_sci("1.5E3").unwrap().canonical(), "1500");
-        assert_eq!(Decimal::parse("2.5").unwrap().round_half_even(0).canonical(), "2");
-        assert_eq!(Decimal::parse("2.5").unwrap().round_half_up(0).canonical(), "3");
-        assert_eq!(Decimal::parse("-2.5").unwrap().round_half_up(0).canonical(), "-3");
-        assert_eq!(Decimal::parse("12345").unwrap().round_half_even(-2).canonical(), "12300");
-        assert_eq!(Decimal::parse("1").unwrap().div(&Decimal::parse("3").unwrap(), 4).unwrap().canonical(), "0.3333");
+        assert_eq!(
+            Decimal::parse("2.5")
+                .unwrap()
+                .round_half_even(0)
+                .canonical(),
+            "2"
+        );
+        assert_eq!(
+            Decimal::parse("2.5").unwrap().round_half_up(0).canonical(),
+            "3"
+        );
+        assert_eq!(
+            Decimal::parse("-2.5").unwrap().round_half_up(0).canonical(),
+            "-3"
+        );
+        assert_eq!(
+            Decimal::parse("12345")
+                .unwrap()
+                .round_half_even(-2)
+                .canonical(),
+            "12300"
+        );
+        assert_eq!(
+            Decimal::parse("1")
+                .unwrap()
+                .div(&Decimal::parse("3").unwrap(), 4)
+                .unwrap()
+                .canonical(),
+            "0.3333"
+        );
         assert_eq!(Decimal::parse("123.4").unwrap().magnitude(), Some(2));
         assert_eq!(Decimal::parse("0.00123").unwrap().magnitude(), Some(-3));
-        assert_eq!(Decimal::parse("-7.9").unwrap().truncate(0).canonical(), "-7");
+        assert_eq!(
+            Decimal::parse("-7.9").unwrap().truncate(0).canonical(),
+            "-7"
+        );
     }
 }

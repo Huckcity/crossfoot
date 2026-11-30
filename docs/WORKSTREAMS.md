@@ -34,60 +34,33 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 |---|---|---|---|---|
 | orchestrator | contracts, engine, cli, bench, docs | scoreboard | spine done | see SCOREBOARD.md |
 | xbrl21 | `crates/dts`, `crates/instance`, `crates/calc` | `conformance xbrl21` | wave 1 | baseline 60.56% |
-| xsd | `crates/xsd` (implementation) | `conformance xsd` (10,085 XSTS value/facet variations) | wave 1 | baseline 53.90% |
-| dimensions | `crates/dimensions` | `conformance dimensions` | wave 1 done: full XDT taxonomy + instance validation, DRS cached per primary item; no false xbrldie on CH sample | 100.00% strict (347/347), baseline 52.45% |
+| xsd | `crates/xsd` (implementation) | `conformance xsd` (10,085 XSTS value/facet variations) | wave 1: simple types + content models | 99.77% (10,062/10,085) |
+| dimensions | `crates/dimensions` | `conformance dimensions` | wave 1 | baseline 52.45% |
 | inline | `crates/inline` | `conformance inline` + corpus compare | wave 1 | baseline 22.67% |
 | formula | `crates/xpath`, `crates/formula`, `bench/runner/src/formula_check.rs` | `conformance formula` | wave 1 | baseline 80.32% (counts not yet checked) |
 | table | `crates/table` | `conformance table` | wave 2 | baseline 72.80% |
 | rules | `crates/rules` | `conformance esef`, `conformance utr` | wave 2 | — |
 | oim / render / tagger | `crates/oim`, `crates/render`, `crates/tagger` | see CHARTER | wave 2–3 | — |
 | web app | `app/web`, `crates/wasm` | Playwright, screenshots | wave 2 | — |
-| site + licence | `crates/licence`; private repo `crossfoot-site` (Worker, pages, licence service) | `cargo test -p crossfoot-licence`; site `node --test test/*.test.mjs`; Stripe sandbox purchase | wave 2: done, not wired into the CLI | 10 crate tests, 13 site tests; sandbox paid → key → renewal → cancel/refund → revoked (30 Nov 2026) |
 
 ## Proposals
 
-### CLI licence integration (from site + licence, 30 Nov 2026)
-
-`crates/licence` (`crossfoot-licence`) is ready and unwired. Proposed changes to `crates/cli` (orchestrator-owned):
-
-1. `crates/cli/Cargo.toml`: `crossfoot-licence = { path = "../licence" }` (or a `[workspace.dependencies]` entry
-   `crossfoot-licence = { path = "crates/licence" }` in the root `Cargo.toml` and `.workspace = true`).
-2. A `Licence` subcommand group:
-
-```rust
-#[derive(Subcommand)]
-enum LicenceCmd {
-    /// Check a key and save it to ~/.config/crossfoot/licence.key (0600).
-    Activate { key: String },
-    /// Tier, seats, paid through, grace days left, source (env or file), revoked?
-    Status { #[arg(long)] json: bool },
-    /// POST the current key to crossfoot_licence::refresh_url(); save the returned key.
-    Refresh,
-}
-// Cmd::Licence { #[command(subcommand)] cmd: LicenceCmd }
-```
-
-   - `activate`: `crossfoot_licence::save_key(&key)` → print `"{tier}, {seats} {unit}(s), paid through {ymd(pt)}. Saved to {path}."`;
-     on `Err(e)` print `e` (user-facing sentences) and exit 2. If `CROSSFOOT_LICENCE` is set, warn that it wins over the file.
-   - `status`: `load_from_env_or_file()`, `RevocationList::load_cache()`, `licence.status(now(), cache.as_ref())`;
-     `Ok(None)` → "No licence key: free tier." Exit 0 when usable, 1 otherwise.
-   - `refresh` (skipped with `--offline`): `ureq::post(&refresh_url()).send_string(licence.key())`; 200 → JSON
-     `{key, renewed, licence}` → `verify(&key)` then `save_key_to(&lic, &path)` (only when the source is the file;
-     with `CROSSFOOT_LICENCE` print the new key for the CI secret); 402/403/404 → print the body's `error`, exit 1.
-3. Background upkeep in `main()` before running a Pro feature (never for free commands, never with `--offline`,
-   5 s timeout, failures silent): if `RevocationList::load_cache()` is missing or `is_stale(now)`, GET
-   `revoked_url()` → `RevocationList::from_service_json(body, now)` → `save_cache()`. If the key came from the file
-   and `needs_refresh(&lic, now)`, try the refresh above quietly and save a renewed key.
-4. Gating: build `Entitlements::evaluate(loaded.map(|l| l.licence), now(), cache.as_ref())` once, and call
-   `entitlements.require(Feature::Formula)` (for `--formula`), `Feature::RulePacks` (filing rules), `Feature::Batch`
-   (more than one filing per run, or a folder), `Feature::Tables`, `Render`, `Oim`, `Tagger`; on `Err(msg)` print
-   `msg` and exit 3. A configured key that fails `verify` is an error message, not a silent fall back to free.
-   `Status::Grace { days_left }` → one stderr line: "Licence paid through {date}; {n} days of grace left. Run
-   `crossfoot licence refresh` after renewing."
-5. `crossfoot --version` could append the licence line (`Pro, 1 seat, paid through …`) when one is loaded.
-
-Service contract (crossfoot-site): `GET /api/licence/revoked` → `{"revoked": [id…]}`; `POST /api/licence/refresh`
-(body: key) → 200 `{"key","renewed","licence"}`, 402 lapsed, 403 revoked, 404 unknown, each with `{"error"}`.
-Base URL `https://crossfoot.dev` (override `CROSSFOOT_LICENCE_SERVICE`; preview:
-`https://crossfoot-preview.adam-p-gibbons.workers.dev`, which signs with the sandbox key, so its keys are refused by
-the embedded production key).
+- **xsd → xbrl21 (`crates/instance/src/validate.rs`):** the xsd branch adds a marked
+  `xsd-stream block` (`validate_fact_values`) that runs `dts.schemas.validate_simple` on every
+  non-nil item fact (declaration `default`/`fixed` used for empty content). Merge it, or better
+  replace it with one call per instance: `dts.schemas.validate_element(root, None)` on the
+  instance document element when `dts.schemas.element(root.name())` exists. That validates
+  contexts, units, facts (values *and* attributes), tuples and footnote links against the
+  schemas; tried on the xbrl21 suite it fixes 314-lax-validation V-03..V-05 with no new false
+  errors on valid instances.
+- **xsd → dts:** call `validate_element` on every linkbase document element and on
+  `link:linkbase` / `link:roleType` / `link:arcroleType` inside schema appinfo (catches many of
+  the 114/160/161/201/202/214 counterexamples). For that to be exact, schemas named only in
+  `xsi:schemaLocation` (e.g. 230-01's custom linkbase schema) must also be added to
+  `dts.schemas` (not to the DTS) before `compile()`.
+- **xsd (FYI, no signature changes):** `SchemaSet` has a new private `cache` field (memoized
+  compiled simple types, patterns and content models; reset by `add_schema`/`compile`, empty
+  on `clone`). New pub item `crossfoot_xsd::builtin_value(local, lexical, ctx)`. `compile()`
+  now reports unresolved type/element/attribute/group references (`xmlSchema:typeNotFound`,
+  `xmlSchema:refNotFound`) and registers chameleon-included components under the includer's
+  namespace; anonymous types of local elements/attributes are registered in `types`.

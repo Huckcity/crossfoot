@@ -60,5 +60,8 @@ pub fn builtin_base(q: &QName) -> Option<QName> {
     if &*q.ns != XS {
         return None;
     }
-    HIERARCHY.iter().find(|(n, _)| *n == &*q.local).map(|(_, b)| QName::new(XS, b))
+    HIERARCHY
+        .iter()
+        .find(|(n, _)| *n == &*q.local)
+        .map(|(_, b)| QName::new(XS, b))
 }
