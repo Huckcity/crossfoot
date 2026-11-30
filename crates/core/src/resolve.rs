@@ -48,6 +48,8 @@ pub struct StdResolver {
     cache_dirs: Vec<PathBuf>,
     /// Optional network fetch (host-provided); results are written to the first cache dir.
     fetcher: Option<Box<Fetcher>>,
+    /// Where fetched documents are written (Arelle layout). Defaults to no write-back.
+    write_cache: Option<PathBuf>,
     pub allow_files: bool,
 }
 
@@ -61,6 +63,15 @@ impl StdResolver {
     }
     pub fn with_fetcher(mut self, f: Box<Fetcher>) -> Self {
         self.fetcher = Some(f);
+        self
+    }
+    /// Directory that downloaded documents are written to (also searched on lookup).
+    pub fn with_write_cache(mut self, p: impl Into<PathBuf>) -> Self {
+        let p = p.into();
+        if !self.cache_dirs.contains(&p) {
+            self.cache_dirs.push(p.clone());
+        }
+        self.write_cache = Some(p);
         self
     }
     pub fn add_remap(&mut self, prefix: &str, replacement: &str) {
@@ -193,11 +204,13 @@ impl Resolver for StdResolver {
         }
         if let Some(f) = &self.fetcher {
             if let Some(b) = f(&key) {
-                if let Some(first) = self.cache_paths(&key).first() {
-                    if let Some(parent) = first.parent() {
+                if let Some(dir) = &self.write_cache {
+                    let rest = key.split_once("://").map(|(_, r)| r).unwrap_or(&key);
+                    let path = dir.join(if key.starts_with("https") { "https" } else { "http" }).join(rest);
+                    if let Some(parent) = path.parent() {
                         let _ = std::fs::create_dir_all(parent);
                     }
-                    let _ = std::fs::write(first, &b);
+                    let _ = std::fs::write(&path, &b);
                 }
                 return Ok(Arc::from(b));
             }

@@ -12,6 +12,12 @@ struct Cli {
     /// Extra taxonomy cache directories (Arelle-compatible layout: <dir>/http/host/path).
     #[arg(long = "cache", global = true)]
     cache: Vec<PathBuf>,
+    /// Never download taxonomies; use only local caches and packages.
+    #[arg(long, global = true)]
+    offline: bool,
+    /// Taxonomy packages (zip) to load before resolving.
+    #[arg(long = "package", global = true)]
+    packages: Vec<PathBuf>,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -44,7 +50,27 @@ enum Cmd {
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let resolver = default_resolver(&cli.cache);
+    let user_cache = std::env::var_os("CROSSFOOT_CACHE").map(PathBuf::from).unwrap_or_else(|| {
+        let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache"));
+        base.join("crossfoot").join("taxonomies")
+    });
+    let mut resolver = default_resolver(&cli.cache).with_write_cache(user_cache);
+    for p in &cli.packages {
+        let bytes = std::fs::read(p)?;
+        resolver.add_taxonomy_package(&p.to_string_lossy(), &bytes).map_err(|e| anyhow::anyhow!("{}: {}", p.display(), e))?;
+    }
+    if !cli.offline {
+        resolver = resolver.with_fetcher(Box::new(|url: &str| {
+            let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(60)).user_agent(concat!("crossfoot/", env!("CARGO_PKG_VERSION"))).build();
+            let try_get = |u: &str| -> Option<Vec<u8>> {
+                let resp = agent.get(u).call().ok()?;
+                let mut buf = Vec::new();
+                std::io::Read::read_to_end(&mut resp.into_reader(), &mut buf).ok()?;
+                Some(buf)
+            };
+            try_get(url).or_else(|| url.strip_prefix("http://").and_then(|r| try_get(&format!("https://{}", r))))
+        }));
+    }
     let engine = Engine::new(Arc::new(resolver));
     match cli.cmd {
         Cmd::Validate { files, json, calc, no_dimensions, formula } => {

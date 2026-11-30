@@ -5,3 +5,4 @@ bench/corpus/
 bench/out/
 *.profraw
 node_modules/
+.claude/
