@@ -94,12 +94,21 @@ fn require(ent: &crossfoot_licence::Entitlements, f: crossfoot_licence::Feature)
     ent.require(f).map_err(|m| anyhow::anyhow!(m))
 }
 
+fn who(l: &crossfoot_licence::Licence) -> String {
+    let seats = format!("{} {}", l.seats, if l.seats == 1 { l.tier.unit() } else { "seats" });
+    if l.email_masked.is_empty() {
+        seats
+    } else {
+        format!("{}, {}", seats, l.email_masked)
+    }
+}
+
 fn licence_cmd(cmd: LicenceCmd) -> anyhow::Result<()> {
     use crossfoot_licence::{Status, ymd};
     match cmd {
         LicenceCmd::Activate { key } => {
             let (l, path) = crossfoot_licence::save_key(&key).map_err(|e| anyhow::anyhow!("{}", e))?;
-            println!("Crossfoot {} licence {} ({} seat(s), {}), paid through {}. Saved to {}.", l.tier.name(), l.id, l.seats, l.email_masked, ymd(l.paid_through), path.display());
+            println!("{} licence {} ({}), paid through {}. Saved to {}.", l.tier.name(), l.id, who(&l), ymd(l.paid_through), path.display());
         }
         LicenceCmd::Status => {
             refresh_revocations();
@@ -112,7 +121,7 @@ fn licence_cmd(cmd: LicenceCmd) -> anyhow::Result<()> {
                         Status::Expired => format!("expired on {}", ymd(l.expires)),
                         Status::Revoked => "cancelled or refunded".to_string(),
                     };
-                    println!("Crossfoot {} licence {} ({} seat(s), {}): {}.", l.tier.name(), l.id, l.seats, l.email_masked, s);
+                    println!("{} licence {} ({}): {}.", l.tier.name(), l.id, who(l), s);
                 }
                 _ => println!("No licence configured: Crossfoot Community (free). See https://crossfoot.dev/pricing/"),
             }
