@@ -277,6 +277,7 @@ dependencies = [
  "clap",
  "crossfoot",
  "crossfoot-core",
+ "crossfoot-licence",
  "rayon",
  "serde_json",
  "ureq",

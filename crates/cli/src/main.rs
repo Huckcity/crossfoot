@@ -49,6 +49,91 @@ enum Cmd {
     Facts {
         files: Vec<String>,
     },
+    /// Manage the Crossfoot Pro licence key.
+    Licence {
+        #[command(subcommand)]
+        cmd: LicenceCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum LicenceCmd {
+    /// Verify a key and save it to ~/.config/crossfoot/licence.key.
+    Activate { key: String },
+    /// Show the configured licence.
+    Status,
+    /// Fetch a renewed key from the licence service (after a subscription renews).
+    Refresh,
+}
+
+fn http_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(15)).user_agent(concat!("crossfoot/", env!("CARGO_PKG_VERSION"))).build()
+}
+
+/// Refresh the cached revocation list when it is stale (best effort, short timeout).
+fn refresh_revocations() {
+    use crossfoot_licence::RevocationList;
+    let now = crossfoot_licence::now();
+    if RevocationList::load_cache().map(|r| !r.is_stale(now)).unwrap_or(false) {
+        return;
+    }
+    if let Ok(resp) = http_agent().get(&crossfoot_licence::revoked_url()).call() {
+        if let Ok(body) = resp.into_string() {
+            if let Ok(list) = RevocationList::from_service_json(&body, now) {
+                let _ = list.save_cache();
+            }
+        }
+    }
+}
+
+fn entitlements() -> anyhow::Result<crossfoot_licence::Entitlements> {
+    crossfoot_licence::Entitlements::current().map_err(|e| anyhow::anyhow!("licence: {}", e))
+}
+
+fn require(ent: &crossfoot_licence::Entitlements, f: crossfoot_licence::Feature) -> anyhow::Result<()> {
+    ent.require(f).map_err(|m| anyhow::anyhow!(m))
+}
+
+fn licence_cmd(cmd: LicenceCmd) -> anyhow::Result<()> {
+    use crossfoot_licence::{Status, ymd};
+    match cmd {
+        LicenceCmd::Activate { key } => {
+            let (l, path) = crossfoot_licence::save_key(&key).map_err(|e| anyhow::anyhow!("{}", e))?;
+            println!("Crossfoot {} licence {} ({} seat(s), {}), paid through {}. Saved to {}.", l.tier.name(), l.id, l.seats, l.email_masked, ymd(l.paid_through), path.display());
+        }
+        LicenceCmd::Status => {
+            refresh_revocations();
+            let ent = entitlements()?;
+            match (&ent.licence, ent.status) {
+                (Some(l), Some(st)) => {
+                    let s = match st {
+                        Status::Active => format!("active, paid through {}", ymd(l.paid_through)),
+                        Status::Grace { days_left } => format!("in grace ({} day(s) left) — run `crossfoot licence refresh` after renewal", days_left),
+                        Status::Expired => format!("expired on {}", ymd(l.expires)),
+                        Status::Revoked => "cancelled or refunded".to_string(),
+                    };
+                    println!("Crossfoot {} licence {} ({} seat(s), {}): {}.", l.tier.name(), l.id, l.seats, l.email_masked, s);
+                }
+                _ => println!("No licence configured: Crossfoot Community (free). See https://crossfoot.dev/pricing/"),
+            }
+        }
+        LicenceCmd::Refresh => {
+            let loaded = crossfoot_licence::load_from_env_or_file().map_err(|e| anyhow::anyhow!("{}", e))?.ok_or_else(|| anyhow::anyhow!("no licence configured; run `crossfoot licence activate <key>`"))?;
+            let resp = http_agent().post(&crossfoot_licence::refresh_url()).set("content-type", "text/plain").send_string(loaded.licence.key());
+            let body: serde_json::Value = match resp {
+                Ok(r) => serde_json::from_str(&r.into_string()?)?,
+                Err(ureq::Error::Status(_, r)) => {
+                    let v: serde_json::Value = serde_json::from_str(&r.into_string().unwrap_or_default()).unwrap_or_default();
+                    anyhow::bail!("{}", v["error"].as_str().unwrap_or("the licence service refused the refresh"));
+                }
+                Err(e) => anyhow::bail!("cannot reach the licence service: {}", e),
+            };
+            let key = body["key"].as_str().ok_or_else(|| anyhow::anyhow!("unexpected reply from the licence service"))?;
+            let (l, path) = crossfoot_licence::save_key(key).map_err(|e| anyhow::anyhow!("{}", e))?;
+            println!("Licence {} refreshed: paid through {}. Saved to {}.", l.id, ymd(l.paid_through), path.display());
+        }
+    }
+    Ok(())
 }
 
 fn main() -> anyhow::Result<()> {
@@ -75,8 +160,22 @@ fn main() -> anyhow::Result<()> {
         }));
     }
     let engine = Engine::new(Arc::new(resolver));
+    if let Cmd::Licence { cmd } = cli.cmd {
+        return licence_cmd(cmd);
+    }
     match cli.cmd {
+        Cmd::Licence { .. } => unreachable!(),
         Cmd::Validate { files, json, calc, no_dimensions, formula, rules } => {
+            if formula || !rules.is_empty() {
+                refresh_revocations();
+                let ent = entitlements()?;
+                if formula {
+                    require(&ent, crossfoot_licence::Feature::Formula)?;
+                }
+                if !rules.is_empty() {
+                    require(&ent, crossfoot_licence::Feature::RulePacks)?;
+                }
+            }
             let entries: Vec<String> = files.iter().map(|f| path_or_uri(f)).collect();
             let loaded = engine.load(&entries);
             let opts = ValidateOptions {
