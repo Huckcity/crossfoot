@@ -101,6 +101,18 @@ fn check_root(dts: &Dts, root: Node<'_>, out: &mut Vec<Diagnostic>) {
     // id uniqueness across the instance document
     let mut seen: HashSet<&str> = HashSet::new();
     for n in root.descendant_elements() {
+        for (code, msg) in crossfoot_dts::schema_util::lax_attribute_errors(dts, n) {
+            out.push(Diagnostic::error(&code, msg).at(n));
+        }
+        if n.ns() != ns::XBRLI
+            && n.ns() != ns::XBRLDI
+            && n.ancestors()
+                .any(|a| a.is(ns::XBRLI, "segment") || a.is(ns::XBRLI, "scenario"))
+        {
+            if let Some((code, msg)) = crossfoot_dts::schema_util::lax_element_error(dts, n) {
+                out.push(Diagnostic::error(&code, msg).at(n));
+            }
+        }
         if let Some(id) = n.att("id") {
             if !seen.insert(id.trim()) {
                 out.push(
@@ -586,7 +598,7 @@ fn check_facts(dts: &Dts, inst: &Instance, is_xml: bool, out: &mut Vec<Diagnosti
                             node,
                         ));
                     }
-                    if let Some((num, den)) = f.fraction.as_ref().filter(|_| is_xml) {
+                    if let Some((num, den)) = f.fraction.as_ref() {
                         let nd = crossfoot_core::Decimal::parse_sci(den);
                         if crossfoot_core::Decimal::parse_sci(num).is_none() && num.trim() != "INF"
                         {

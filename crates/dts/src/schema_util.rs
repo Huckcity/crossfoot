@@ -5,6 +5,101 @@ use crossfoot_core::xml::Node;
 use crossfoot_core::xsd::{Value, XS};
 use crossfoot_core::{Atom, Dts, QName};
 
+/// `xml:lang` lexical space (RFC 3066 pattern used by the XML namespace schema), or "".
+pub fn is_language(v: &str) -> bool {
+    if v.is_empty() {
+        return true;
+    }
+    let mut parts = v.split('-');
+    let first = parts.next().unwrap_or("");
+    if first.is_empty() || first.len() > 8 || !first.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return false;
+    }
+    parts.all(|p| !p.is_empty() && p.len() <= 8 && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+const XSI_NS: &str = "http://www.w3.org/2001/XMLSchema-instance";
+const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+
+/// Lax validation of an element's qualified attributes that have global declarations
+/// (plus `xml:lang` / `xml:space`). Returns (code, message) per problem.
+pub fn lax_attribute_errors(dts: &Dts, n: Node<'_>) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for a in n.attributes() {
+        let ans = &*a.name.ns;
+        if ans.is_empty() || ans == XSI_NS || ans == XLINK_NS {
+            continue;
+        }
+        if ans == XML_NS {
+            match &*a.name.local {
+                "lang" if !is_language(a.value.trim()) => out.push((
+                    "xmlSchema:valueError".to_string(),
+                    format!("xml:lang {:?} is not a valid language", &*a.value),
+                )),
+                "space" if !matches!(&*a.value, "default" | "preserve") => out.push((
+                    "xmlSchema:valueError".to_string(),
+                    format!("xml:space {:?} must be default or preserve", &*a.value),
+                )),
+                _ => {}
+            }
+            continue;
+        }
+        let q = QName::new(ans, &a.name.local);
+        let Some(t) = dts.schemas.attribute(&q).and_then(|d| d.type_name.clone()) else {
+            continue;
+        };
+        if let Err(e) = dts.schemas.validate_simple(&t, &a.value, Some(n)) {
+            out.push((
+                e.code,
+                format!(
+                    "attribute {} value {:?} is not valid for {}: {}",
+                    a.name.lexical(),
+                    &*a.value,
+                    t.lexical(),
+                    e.message
+                ),
+            ));
+        }
+    }
+    out
+}
+
+/// Lax validation of an element with a global declaration of simple content.
+pub fn lax_element_error(dts: &Dts, n: Node<'_>) -> Option<(String, String)> {
+    let decl = dts.schemas.element(n.name())?;
+    let t = decl.type_name.as_ref()?;
+    if n.elements().next().is_some() {
+        return None;
+    }
+    if let Some(td) = dts.schemas.type_def(t) {
+        if td.kind == crossfoot_core::xsd::TypeKind::Complex
+            && td.content != crossfoot_core::xsd::ContentKind::Simple
+        {
+            return None;
+        }
+    }
+    let mut text = n.string_value();
+    if text.is_empty() {
+        if let Some(dv) = decl.default.as_ref().or(decl.fixed.as_ref()) {
+            text = dv.to_string();
+        }
+    }
+    match dts.schemas.validate_simple(t, &text, Some(n)) {
+        Ok(_) => None,
+        Err(e) => Some((
+            e.code,
+            format!(
+                "element {} value {:?} is not valid for {}: {}",
+                n.name().lexical(),
+                text.trim(),
+                t.lexical(),
+                e.message
+            ),
+        )),
+    }
+}
+
 /// What a type declares about one attribute.
 #[derive(Clone, Debug, Default)]
 pub struct AttrInfo {

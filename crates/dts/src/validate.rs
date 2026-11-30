@@ -105,14 +105,14 @@ pub fn validate_dts(dts: &Dts) -> Vec<Diagnostic> {
                     continue;
                 }
                 check_schema_doc(&mut lc, root);
-                check_unique_ids(&mut lc.diags, root);
+                check_unique_ids(dts, &mut lc.diags, root);
             }
             DocKind::Linkbase => {
                 if is_standard_uri(&d.uri) {
                     continue;
                 }
                 lc.check_container(root, Container::Linkbase);
-                check_unique_ids(&mut lc.diags, root);
+                check_unique_ids(dts, &mut lc.diags, root);
             }
             DocKind::Other
                 if d.referenced_by.iter().any(|(_, how)| {
@@ -150,33 +150,31 @@ pub fn validate_dts(dts: &Dts) -> Vec<Diagnostic> {
     diags
 }
 
-/// `id` attributes must be unique within a document (XML 1.0 §3.3.1 validity, ID type).
-fn check_unique_ids(diags: &mut Vec<Diagnostic>, root: Node<'_>) {
+/// Per-element document checks: `id` uniqueness (XML 1.0 §3.3.1, ID type) and lax schema
+/// validation of attributes with global declarations and of appinfo content.
+fn check_unique_ids(dts: &Dts, diags: &mut Vec<Diagnostic>, root: Node<'_>) {
     let mut seen: HashSet<&str> = HashSet::new();
     for n in std::iter::once(root).chain(root.descendant_elements()) {
         if let Some(id) = n.att("id") {
-            if n.ns() == XS
-                && !matches!(
-                    n.local(),
-                    "element"
-                        | "complexType"
-                        | "simpleType"
-                        | "attribute"
-                        | "group"
-                        | "attributeGroup"
-                        | "schema"
-                        | "annotation"
-                        | "appinfo"
-                )
-            {
-                // ids on other XSD components are IDs too
-            }
             if !seen.insert(id.trim()) {
                 diags.push(err(
                     "xmlSchema:duplicateId",
                     format!("id {} is not unique in the document", id),
                     n,
                 ));
+            }
+        }
+        for (code, msg) in crate::schema_util::lax_attribute_errors(dts, n) {
+            diags.push(err(&code, msg, n));
+        }
+        if n.parent_element()
+            .map(|p| p.is(XS, "appinfo"))
+            .unwrap_or(false)
+            && n.ns() != ns::LINK
+            && n.ns() != XS
+        {
+            if let Some((code, msg)) = crate::schema_util::lax_element_error(dts, n) {
+                diags.push(err(&code, msg, n));
             }
         }
     }
