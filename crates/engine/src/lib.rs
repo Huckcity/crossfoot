@@ -68,28 +68,10 @@ pub struct Engine {
     pub rule_packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>,
 }
 
-/// Directory holding the standard XBRL schemas (Arelle-style cache layout).
-pub fn standard_dir() -> PathBuf {
-    if let Ok(p) = std::env::var("CROSSFOOT_STANDARD") {
-        return PathBuf::from(p);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        for anc in exe.ancestors().skip(1).take(4) {
-            let p = anc.join("resources/standard");
-            if p.is_dir() {
-                return p;
-            }
-        }
-    }
-    PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../resources/standard"
-    ))
-}
-
 /// A resolver with the standard schemas and optional extra cache directories.
 pub fn default_resolver(cache_dirs: &[PathBuf]) -> StdResolver {
-    let mut r = StdResolver::new().with_cache_dir(standard_dir());
+    // the standard schemas are built into crossfoot-core
+    let mut r = StdResolver::new();
     for d in cache_dirs {
         r = r.with_cache_dir(d.clone());
     }

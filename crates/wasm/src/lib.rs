@@ -12,8 +12,6 @@ use crossfoot_core::{DimValue, Endpoint, FactKind};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
-include!(concat!(env!("OUT_DIR"), "/standard.rs"));
-
 /// Page-supplied documents and packages (via an inner `StdResolver` with no file or
 /// network access), the embedded standard schemas, and a record of what was missing.
 struct PageResolver {
@@ -58,23 +56,11 @@ impl Resolver for PageResolver {
                 return Ok(b);
             }
         }
-        if let Some((_, b)) = STANDARD.iter().find(|(u, _)| *u == key || alt_eq(u, key)) {
-            return Ok(Arc::from(*b));
-        }
         if !self.unavailable.read().unwrap().contains(key) {
             self.missing.lock().unwrap().insert(key.to_string());
         }
         Err(ResolveError::NotFound(key.to_string()))
     }
-}
-
-fn alt_eq(a: &str, b: &str) -> bool {
-    let strip = |s: &str| {
-        s.split_once("://")
-            .map(|(_, r)| r.to_string())
-            .unwrap_or_default()
-    };
-    strip(a) == strip(b)
 }
 
 #[wasm_bindgen]

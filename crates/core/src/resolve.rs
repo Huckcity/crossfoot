@@ -199,6 +199,21 @@ pub fn path_to_uri(p: &Path) -> String {
     }
 }
 
+mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/standard.rs"));
+}
+
+/// The standard XBRL schemas built into every Crossfoot build (xbrl.org, w3.org), looked up
+/// by URI with either scheme.
+pub fn standard_document(uri: &str) -> Option<&'static [u8]> {
+    let key = uri.split('#').next().unwrap_or(uri);
+    let rest = key.split_once("://").map(|(_, r)| r)?;
+    embedded::STANDARD
+        .iter()
+        .find(|(u, _)| u.split_once("://").map(|(_, r)| r) == Some(rest))
+        .map(|(_, b)| *b)
+}
+
 impl Resolver for StdResolver {
     fn map_uri(&self, uri: &str) -> String {
         for (p, r) in &self.remaps {
@@ -214,6 +229,9 @@ impl Resolver for StdResolver {
         let key = uri.split('#').next().unwrap_or(&uri).to_string();
         if let Some(b) = self.mem.read().unwrap().get(&key) {
             return Ok(b.clone());
+        }
+        if let Some(b) = standard_document(&key) {
+            return Ok(Arc::from(b));
         }
         if self.allow_files {
             if let Some(p) = uri_to_path(&key) {

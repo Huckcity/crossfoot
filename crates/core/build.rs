@@ -1,4 +1,4 @@
-// Embed the standard XBRL schemas (resources/standard) so the browser needs no network for them.
+// Embed the standard XBRL schemas (standard/) so no build needs the network for them.
 use std::io::Write;
 use std::path::Path;
 
@@ -25,7 +25,7 @@ fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 }
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/standard");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("standard");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut files = Vec::new();
     walk(&root, &mut files);
