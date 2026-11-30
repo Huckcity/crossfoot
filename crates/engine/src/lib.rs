@@ -111,7 +111,10 @@ impl Engine {
         if !inline_docs.is_empty() {
             let set = crossfoot_inline::load_document_set(inline_docs);
             let mut refs: Vec<String> = Vec::new();
-            for inst in &set.instances {
+            // The DTS comes from the default target's references (what Arelle loads); other
+            // targets fall back to theirs only when the default target has none.
+            let source = set.instances.iter().find(|i| !i.schema_refs.is_empty() || !i.linkbase_refs.is_empty());
+            for inst in source.into_iter() {
                 for r in inst.schema_refs.iter().chain(inst.linkbase_refs.iter()) {
                     if !refs.contains(&r.to_string()) {
                         refs.push(r.to_string());

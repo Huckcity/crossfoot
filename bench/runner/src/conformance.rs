@@ -76,6 +76,8 @@ struct Variation {
     expected_codes: Vec<String>,
     /// Expected output instance (inline extraction / formula output).
     expected_instance: Option<String>,
+    /// All expected outputs with their ix target (inline multi-target variations).
+    expected_targets: Vec<(Option<String>, String)>,
     /// Raw `<result>` text for workstreams (assertion counts, table outputs).
     result_xml: String,
 }
@@ -191,6 +193,7 @@ fn variations(tc: &Path) -> Vec<Variation> {
         let mut expected_valid = true;
         let mut expected_codes = Vec::new();
         let mut expected_instance = None;
+        let mut expected_targets = Vec::new();
         let mut result_xml = String::new();
         if let Some(r) = result {
             result_xml = r.to_xml();
@@ -206,14 +209,16 @@ fn variations(tc: &Path) -> Vec<Variation> {
             for i in el_local(r, "instance") {
                 let f = i.string_value().trim().to_string();
                 if !f.is_empty() {
-                    expected_instance = Some(crossfoot_core::resolve::path_to_uri(&dir.join(f)));
+                    let u = crossfoot_core::resolve::path_to_uri(&dir.join(f));
+                    expected_targets.push((i.att("target").map(|t| t.trim().to_string()), u.clone()));
+                    expected_instance = Some(u);
                 }
             }
             if r.att("expected").is_none() && expected_codes.is_empty() {
                 expected_valid = true;
             }
         }
-        out.push(Variation { testcase: tcname.clone(), id, name, description, entries, expected_valid, expected_codes, expected_instance, result_xml });
+        out.push(Variation { testcase: tcname.clone(), id, name, description, entries, expected_valid, expected_codes, expected_instance, expected_targets, result_xml });
     }
     out
 }
@@ -238,12 +243,26 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
         let mut output_ok = true;
         if let Some(exp) = &v.expected_instance {
             if mode == "inline" {
-                let el = engine.load(std::slice::from_ref(exp));
-                let a = engine.dump(&el, &[]).facts;
-                let b = engine.dump(&loaded, &[]).facts;
-                if a != b {
-                    output_ok = false;
-                    note = format!("output facts differ: expected {} got {}", a.len(), b.len());
+                let _ = exp;
+                for (target, uri) in &v.expected_targets {
+                    let el = engine.load(std::slice::from_ref(uri));
+                    let a = engine.dump(&el, &[]).facts;
+                    let b: Vec<_> = loaded
+                        .instances
+                        .iter()
+                        .filter(|i| match &i.source {
+                            crossfoot_core::InstanceSource::Inline { target: t, .. } => t.as_deref() == target.as_deref(),
+                            _ => target.is_none(),
+                        })
+                        .flat_map(|i| crossfoot_core::canonical::dump(&loaded.dts, i))
+                        .collect();
+                    let mut b = b;
+                    b.sort();
+                    if a != b {
+                        output_ok = false;
+                        note = format!("output facts differ for target {:?}: expected {} got {}", target, a.len(), b.len());
+                        break;
+                    }
                 }
             }
         }
@@ -336,7 +355,22 @@ fn main() -> anyhow::Result<()> {
     if args.limit > 0 {
         vars.truncate(args.limit);
     }
-    let resolver = default_resolver(&args.cache);
+    let mut resolver = default_resolver(&args.cache);
+    // taxonomy packages shipped with a suite (e.g. inline tests/schemas/*.zip)
+    if let Some(dir) = index.parent() {
+        for sub in ["tests/schemas", "schemas"] {
+            if let Ok(rd) = std::fs::read_dir(dir.join(sub)) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.extension().map(|x| x == "zip").unwrap_or(false) {
+                        if let Ok(b) = std::fs::read(&p) {
+                            let _ = resolver.add_taxonomy_package(&p.to_string_lossy(), &b);
+                        }
+                    }
+                }
+            }
+        }
+    }
     let engine = Arc::new(Engine::new(Arc::new(resolver)));
     let pool = rayon::ThreadPoolBuilder::new().num_threads(args.threads).stack_size(64 << 20).build()?;
     let outcomes: Vec<Outcome> = pool.install(|| vars.par_iter().map(|v| run_one(&engine, v, suite.mode)).collect());
