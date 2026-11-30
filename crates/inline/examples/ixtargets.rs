@@ -11,7 +11,13 @@ use crossfoot_core::{canonical, xml, Dts};
 
 fn parse(p: &Path) -> Option<Arc<xml::Document>> {
     let bytes = std::fs::read(p).ok()?;
-    xml::parse(&crossfoot_core::resolve::path_to_uri(p), &bytes, &Default::default()).ok().map(Arc::new)
+    xml::parse(
+        &crossfoot_core::resolve::path_to_uri(p),
+        &bytes,
+        &Default::default(),
+    )
+    .ok()
+    .map(Arc::new)
 }
 
 fn main() {
@@ -38,17 +44,34 @@ fn main() {
         let root = doc.document_element().unwrap();
         let tdir = tc.parent().unwrap();
         for v in root.elements().filter(|e| e.local() == "variation") {
-            let Some(result) = v.elements().find(|e| e.local() == "result") else { continue };
-            let exp: Vec<(Option<String>, String)> = result.elements().filter(|e| e.local() == "instance").map(|e| (e.att("target").map(|s| s.to_string()), e.string_value().trim().to_string())).collect();
+            let Some(result) = v.elements().find(|e| e.local() == "result") else {
+                continue;
+            };
+            let exp: Vec<(Option<String>, String)> = result
+                .elements()
+                .filter(|e| e.local() == "instance")
+                .map(|e| {
+                    (
+                        e.att("target").map(|s| s.to_string()),
+                        e.string_value().trim().to_string(),
+                    )
+                })
+                .collect();
             if exp.len() < 2 && exp.iter().all(|(t, _)| t.is_none()) {
                 continue;
             }
             let data = v.elements().find(|e| e.local() == "data").unwrap();
-            let docs: Vec<Arc<xml::Document>> = data.elements().filter(|e| e.local() == "instance").filter_map(|e| parse(&tdir.join(e.string_value().trim()))).collect();
+            let docs: Vec<Arc<xml::Document>> = data
+                .elements()
+                .filter(|e| e.local() == "instance")
+                .filter_map(|e| parse(&tdir.join(e.string_value().trim())))
+                .collect();
             let set = crossfoot_inline::load_document_set(docs);
             for (target, file) in &exp {
                 checked += 1;
-                let Some(edoc) = parse(&tdir.join(file)) else { continue };
+                let Some(edoc) = parse(&tdir.join(file)) else {
+                    continue;
+                };
                 let (einst, _) = crossfoot_instance::load_instance(edoc, &dts);
                 let want = canonical::dump(&dts, &einst);
                 let got = set

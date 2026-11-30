@@ -1,8 +1,8 @@
 //! Text of inline elements: the displayed content (with `ix:exclude` removed), the escaped
 //! XHTML serialization used for `escape="true"` facts and footnotes, and whitespace helpers.
 
-use crossfoot_core::xml::{resolve_uri, Node};
 use crossfoot_core::ns;
+use crossfoot_core::xml::{resolve_uri, Node};
 
 use crate::schema::is_ix;
 
@@ -28,7 +28,27 @@ pub(crate) fn inner_text(n: Node<'_>, out: &mut String, excl: Exclude) {
 
 /// HTML elements that serialize as `<x/>` when empty.
 fn self_closing(local: &str) -> bool {
-    matches!(local, "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "keygen" | "link" | "meta" | "param" | "source" | "track" | "wbr" | "basefont" | "frame" | "isindex")
+    matches!(
+        local,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "keygen"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+            | "basefont"
+            | "frame"
+            | "isindex"
+    )
 }
 
 fn uri_attrs(local: &str) -> &'static [&'static str] {
@@ -73,7 +93,9 @@ pub(crate) struct EscapeCtx {
 
 fn resolve_html_uri(ctx: &EscapeCtx, v: &str) -> String {
     match &ctx.html_base {
-        Some(b) if !b.is_empty() && !crossfoot_core::xml::has_scheme(v) => resolve_uri(b, v).replace(' ', "%20"),
+        Some(b) if !b.is_empty() && !crossfoot_core::xml::has_scheme(v) => {
+            resolve_uri(b, v).replace(' ', "%20")
+        }
         _ => v.to_string(),
     }
 }
@@ -95,7 +117,11 @@ fn start_tag(e: Node<'_>, ctx: &EscapeCtx, empty: bool, out: &mut String) {
         .attributes()
         .iter()
         .map(|a| {
-            let key = if a.name.ns.is_empty() { a.name.local.to_string() } else { format!("{{{}}}{}", a.name.ns, a.name.local) };
+            let key = if a.name.ns.is_empty() {
+                a.name.local.to_string()
+            } else {
+                format!("{{{}}}{}", a.name.ns, a.name.local)
+            };
             let shown = if a.name.ns.is_empty() {
                 a.name.local.to_string()
             } else if a.name.ns.as_ref() == ns::XML {
@@ -111,7 +137,11 @@ fn start_tag(e: Node<'_>, ctx: &EscapeCtx, empty: bool, out: &mut String) {
     attrs.sort();
     let uris = uri_attrs(e.local());
     for (key, shown, v) in attrs {
-        let v = if uris.contains(&key.as_str()) { resolve_html_uri(ctx, &v) } else { v };
+        let v = if uris.contains(&key.as_str()) {
+            resolve_html_uri(ctx, &v)
+        } else {
+            v
+        };
         out.push(' ');
         out.push_str(&shown);
         out.push_str("=\"");

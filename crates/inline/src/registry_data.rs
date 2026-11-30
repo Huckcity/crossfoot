@@ -8,9 +8,12 @@ pub const DAYMONTHSLASH_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})/([0-9]{1,2})[
 pub const MONTHDAYSLASH_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})/([0-9]{1,2})[ \t\n\r]*$"#;
 pub const DATEDOT_PATTERN: &str = r#"^[ \t\n\r]*(\d+)\.(\d+)\.(\d+)[ \t\n\r]*$"#;
 pub const DAYMONTH_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+([0-9]{1,2})[ \t\n\r]*$"#;
-pub const MONTHDAY_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+([0-9]{1,2})[A-Za-z]*[ \t\n\r]*$"#;
-pub const DAYMONTHYEAR_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+([0-9]{1,2})[^0-9]+([0-9]{4}|[0-9]{1,2})[ \t\n\r]*$"#;
-pub const MONTHDAYYEAR_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+([0-9]{1,2})[^0-9]+([0-9]{4}|[0-9]{1,2})[ \t\n\r]*$"#;
+pub const MONTHDAY_PATTERN: &str =
+    r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+([0-9]{1,2})[A-Za-z]*[ \t\n\r]*$"#;
+pub const DAYMONTHYEAR_PATTERN: &str =
+    r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+([0-9]{1,2})[^0-9]+([0-9]{4}|[0-9]{1,2})[ \t\n\r]*$"#;
+pub const MONTHDAYYEAR_PATTERN: &str =
+    r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+([0-9]{1,2})[^0-9]+([0-9]{4}|[0-9]{1,2})[ \t\n\r]*$"#;
 pub const DATE_US_PATTERN: &str = r#"^[ \t\n\r]*(\w+)\s+(\d+),\s+(\d+)[ \t\n\r]*$"#;
 pub const DATE_EU_PATTERN: &str = r#"^[ \t\n\r]*(\d+)\s+(\w+)\s+(\d+)[ \t\n\r]*$"#;
 pub const DAYMONTH_BG_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+(ян|фев|мар|апр|май|маи|юни|юли|авг|сеп|окт|ное|дек|ЯН|ФЕВ|МАР|АПР|МАЙ|МАИ|ЮНИ|ЮЛИ|АВГ|СЕП|ОКТ|НОЕ|ДЕК|Ян|Фев|Мар|Апр|Май|Маи|Юни|Юли|Авг|Сеп|Окт|Ное|Дек)[^0-9]{0,6}[ \t\n\r]*$"#;
@@ -34,7 +37,8 @@ pub const DAYMONTH_NL_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+(jan|feb|
 pub const DAYMONTH_NO_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+(jan|feb|mar|apr|mai|jun|jul|aug|sep|okt|nov|des|JAN|FEB|MAR|APR|MAI|JUN|JUL|AUG|SEP|OKT|NOV|DES|Jan|Feb|Mar|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Des)[^0-9]{0,6}[ \t\n\r]*$"#;
 pub const DAYMONTH_PL_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]*[^0-9a-zA-Z]+(sty|lut|mar|kwi|maj|cze|lip|sie|wrz|paź|paz|lis|gru|STY|LUT|MAR|KWI|MAJ|CZE|LIP|SIE|WRZ|PAŹ|PAZ|LIS|GRU|Sty|Lut|Mar|Kwi|Maj|Cze|Lip|Sie|Wrz|Paź|Paz|Lis|Gru)[^0-9]{0,9}s*$"#;
 pub const DAYMONTH_PT_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez|JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ|Jan|Fev|Mar|Abr|Mai|Jun|Jul|Ago|Set|Out|Nov|Dez)[^0-9]{0,6}[ \t\n\r]*$"#;
-pub const DAYMONTH_ROMAN_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]*[^XVIxvi]((I?(X|V|I)I{0,3})|(i?(x|v|i)i{0,3}))[ \t\n\r]*$"#;
+pub const DAYMONTH_ROMAN_PATTERN: &str =
+    r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]*[^XVIxvi]((I?(X|V|I)I{0,3})|(i?(x|v|i)i{0,3}))[ \t\n\r]*$"#;
 pub const DAYMONTH_RO_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+(ian|feb|mar|apr|mai|iun|iul|aug|sep|oct|noi|nov|dec|IAN|FEB|MAR|APR|MAI|IUN|IUL|AUG|SEP|OCT|NOI|NOV|DEC|Ian|Feb|Mar|Apr|Mai|Iun|Iul|Aug|Sep|Oct|Noi|Nov|Dec)[^0-9]{0,7}[ \t\n\r]*$"#;
 pub const DAYMONTH_SK_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+(jan|feb|mar|apr|máj|maj|jún|jun|júl|jul|aug|sep|okt|nov|dec|JAN|FEB|MAR|APR|MÁJ|MAJ|JÚN|JUN|JÚL|JUL|AUG|SEP|OKT|NOV|DEC|Jan|Feb|Mar|Apr|Máj|Maj|Jún|Jun|Júl|Jul|Aug|Sep|Okt|Nov|Dec)[^0-9]{0,6}[ \t\n\r]*$"#;
 pub const DAYMONTH_SL_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+(jan|feb|mar|apr|maj|jun|jul|avg|sep|okt|nov|dec|JAN|FEB|MAR|APR|MAJ|JUN|JUL|AVG|SEP|OKT|NOV|DEC|Jan|Feb|Mar|Apr|Maj|Jun|Jul|Avg|Sep|Okt|Nov|Dec)[^0-9]{0,6}[ \t\n\r]*$"#;
@@ -97,7 +101,8 @@ pub const DATE_SHORT_UK_TR1_PATTERN: &str = r#"^[ \t\n\r]*(\d|\d{2,2}) (Jan|Feb|
 pub const DATE_LONG_US_TR1_PATTERN: &str = r#"^[ \t\n\r]*(January|February|March|April|May|June|July|August|September|October|November|December) (\d|\d{2,2}), (\d{2,2}|\d{4,4})[ \t\n\r]*$"#;
 pub const DATE_SHORT_US_TR1_PATTERN: &str = r#"^[ \t\n\r]*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d|\d{2,2}), (\d{2,2}|\d{4,4})[ \t\n\r]*$"#;
 pub const DAYMONTH_LONG_EN_TR1_PATTERN: &str = r#"^[ \t\n\r]*(\d|\d{2,2}) (January|February|March|April|May|June|July|August|September|October|November|December)[ \t\n\r]*$"#;
-pub const DAYMONTH_SHORT_EN_TR1_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[ \t\n\r]*$"#;
+pub const DAYMONTH_SHORT_EN_TR1_PATTERN: &str =
+    r#"^[ \t\n\r]*([0-9]{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[ \t\n\r]*$"#;
 pub const MONTHDAY_LONG_EN_TR1_PATTERN: &str = r#"^[ \t\n\r]*(January|February|March|April|May|June|July|August|September|October|November|December) (\d|\d{2,2})[ \t\n\r]*$"#;
 pub const MONTHDAY_SHORT_EN_TR1_PATTERN: &str = r#"^[ \t\n\r]*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+([0-9]{1,2})[A-Za-z]{0,2}[ \t\n\r]*$"#;
 pub const MONTHYEAR_SHORT_EN_TR1_PATTERN: &str = r#"^[ \t\n\r]*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+([0-9]{2}|[0-9]{4})[ \t\n\r]*$"#;
@@ -106,30 +111,47 @@ pub const YEARMONTH_SHORT_EN_TR1_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{2}|[0-9]{4
 pub const YEARMONTH_LONG_EN_TR1_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{2}|[0-9]{4})\s+(January|February|March|April|May|June|July|August|September|October|November|December)[ \t\n\r]*$"#;
 pub const ERAYEARMONTHJP_PATTERN: &str = r#"^[\s ]*(明治|明|大正|大|昭和|昭|平成|平|令和|令)[\s ]*([0-9０-９]{1,2}|元)[\s ]*(年)[\s ]*([0-9０-９]{1,2})[\s ]*(月)[\s ]*$"#;
 pub const ERAYEARMONTHDAYJP_PATTERN: &str = r#"^[\s ]*(明治|明|大正|大|昭和|昭|平成|平|令和|令)[\s ]*([0-9０-９]{1,2}|元)[\s ]*(年)[\s ]*([0-9０-９]{1,2})[\s ]*(月)[\s ]*([0-9０-９]{1,2})[\s ]*(日)[\s ]*$"#;
-pub const YEARMONTHCJK_PATTERN: &str = r#"^[\s ]*([0-9０-９]{1,2}|[0-9０-９]{4})[\s ]*(年)[\s ]*([0-9０-９]{1,2})[\s ]*(月)[\s ]*$"#;
+pub const YEARMONTHCJK_PATTERN: &str =
+    r#"^[\s ]*([0-9０-９]{1,2}|[0-9０-９]{4})[\s ]*(年)[\s ]*([0-9０-９]{1,2})[\s ]*(月)[\s ]*$"#;
 pub const YEARMONTHDAYCJK_PATTERN: &str = r#"^[\s ]*([0-9０-９]{1,2}|[0-9０-９]{4})[\s ]*(年)[\s ]*([0-9０-９]{1,2})[\s ]*(月)[\s ]*([0-9０-９]{1,2})[\s ]*(日)[\s ]*$"#;
-pub const MONTHYEAR_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+([0-9]{4}|[0-9]{1,2})[ \t\n\r]*$"#;
-pub const YEARMONTH_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{4}|[0-9]{1,2})[^0-9]+([0-9]{1,2})[^0-9]*$"#;
-pub const YEARMONTHDAY_PATTERN: &str = r#"^[ \t\n\r]*([0-9]{4}|[0-9]{1,2})[^0-9]+([0-9]{1,2})[^0-9]+([0-9]{1,2})[^0-9]*$"#;
+pub const MONTHYEAR_PATTERN: &str =
+    r#"^[ \t\n\r]*([0-9]{1,2})[^0-9]+([0-9]{4}|[0-9]{1,2})[ \t\n\r]*$"#;
+pub const YEARMONTH_PATTERN: &str =
+    r#"^[ \t\n\r]*([0-9]{4}|[0-9]{1,2})[^0-9]+([0-9]{1,2})[^0-9]*$"#;
+pub const YEARMONTHDAY_PATTERN: &str =
+    r#"^[ \t\n\r]*([0-9]{4}|[0-9]{1,2})[^0-9]+([0-9]{1,2})[^0-9]+([0-9]{1,2})[^0-9]*$"#;
 pub const ZERO_DASH_PATTERN: &str = r#"^[ \t\n\r]*([-]|\u002D|\u002D|\u058A|\u05BE|\u2010|\u2011|\u2012|\u2013|\u2014|\u2015|\uFE58|\uFE63|\uFF0D)[ \t\n\r]*$"#;
-pub const NUM_DOT_DECIMAL_PATTERN: &str = r#"^[ \t\n\r]*[0-9]{1,3}([, \xA0]?[0-9]{3})*(\.[0-9]+)?[ \t\n\r]*$"#;
-pub const NUM_DOT_DECIMAL_TR4_PATTERN: &str = r#"^[ \t\n\r]*[, \xA00-9]*(\.[ \xA00-9]+)?[ \t\n\r]*$"#;
-pub const NUM_DOT_DECIMAL_APOS_PATTERN: &str = r#"^[ \t\n\r]*[,'`´’′ \u00a00-9]*(\.[ \u00a00-9]+)?[ \t\n\r]*$"#;
-pub const NUM_DOT_DECIMAL_IN_PATTERN: &str = r#"^(([0-9]{1,2}[, \xA0])?([0-9]{2}[, \xA0])*[0-9]{3})([.][0-9]+)?$|^([0-9]+)([.][0-9]+)?$"#;
-pub const NUM_COMMA_DECIMAL_PATTERN: &str = r#"^[ \t\n\r]*[0-9]{1,3}([. \xA0]?[0-9]{3})*(,[0-9]+)?[ \t\n\r]*$"#;
-pub const NUM_COMMA_DECIMAL_TR4_PATTERN: &str = r#"^[ \t\n\r]*[\. \xA00-9]*(,[ \xA00-9]+)?[ \t\n\r]*$"#;
-pub const NUM_COMMA_DECIMAL_APOS_PATTERN: &str = r#"^[ \t\n\r]*[\.'`´’′ \u00a00-9]*(,[ \u00a00-9]+)?[ \t\n\r]*$"#;
+pub const NUM_DOT_DECIMAL_PATTERN: &str =
+    r#"^[ \t\n\r]*[0-9]{1,3}([, \xA0]?[0-9]{3})*(\.[0-9]+)?[ \t\n\r]*$"#;
+pub const NUM_DOT_DECIMAL_TR4_PATTERN: &str =
+    r#"^[ \t\n\r]*[, \xA00-9]*(\.[ \xA00-9]+)?[ \t\n\r]*$"#;
+pub const NUM_DOT_DECIMAL_APOS_PATTERN: &str =
+    r#"^[ \t\n\r]*[,'`´’′ \u00a00-9]*(\.[ \u00a00-9]+)?[ \t\n\r]*$"#;
+pub const NUM_DOT_DECIMAL_IN_PATTERN: &str =
+    r#"^(([0-9]{1,2}[, \xA0])?([0-9]{2}[, \xA0])*[0-9]{3})([.][0-9]+)?$|^([0-9]+)([.][0-9]+)?$"#;
+pub const NUM_COMMA_DECIMAL_PATTERN: &str =
+    r#"^[ \t\n\r]*[0-9]{1,3}([. \xA0]?[0-9]{3})*(,[0-9]+)?[ \t\n\r]*$"#;
+pub const NUM_COMMA_DECIMAL_TR4_PATTERN: &str =
+    r#"^[ \t\n\r]*[\. \xA00-9]*(,[ \xA00-9]+)?[ \t\n\r]*$"#;
+pub const NUM_COMMA_DECIMAL_APOS_PATTERN: &str =
+    r#"^[ \t\n\r]*[\.'`´’′ \u00a00-9]*(,[ \u00a00-9]+)?[ \t\n\r]*$"#;
 pub const NUM_UNIT_DECIMAL_PATTERN: &str = r#"^([0]|([1-9][0-9]{0,2}([.,\uFF0C\uFF0E]?[0-9]{3})*))[^0-9,.\uFF0C\uFF0E]+([0-9]{1,2})[^0-9,.\uFF0C\uFF0E]*$"#;
 pub const NUM_UNIT_DECIMAL_IN_PATTERN: &str = r#"^(([0-9]{1,2}[, \xA0])?([0-9]{2}[, \xA0])*[0-9]{3})([^0-9]+)([0-9]{1,2})([^0-9]*)$|^([0-9]+)([^0-9]+)([0-9]{1,2})([^0-9]*)$"#;
-pub const NUM_UNIT_DECIMAL_TR4_PATTERN: &str = r#"^([0-9０-９\.,，]+)([^0-9０-９\.,，][^0-9０-９]*)([0-9０-９]{1,2})[^0-9０-９]*$"#;
+pub const NUM_UNIT_DECIMAL_TR4_PATTERN: &str =
+    r#"^([0-9０-９\.,，]+)([^0-9０-９\.,，][^0-9０-９]*)([0-9０-９]{1,2})[^0-9０-９]*$"#;
 pub const NUM_UNIT_DECIMAL_APOS_PATTERN: &str = r#"^([0-9０-９\.,，'`´’′＇]+)([^0-9０-９\.,，'`´’′＇][^0-9０-９]*)([0-9０-９]{1,2})[^0-9０-９]*$"#;
 pub const NUM_COMMA_PATTERN: &str = r#"^[ \t\n\r]*[0-9]+(,[0-9]+)?[ \t\n\r]*$"#;
-pub const NUM_COMMA_DOT_PATTERN: &str = r#"^[ \t\n\r]*[0-9]{1,3}(,[0-9]{3,3})*([.][0-9]+)?[ \t\n\r]*$"#;
+pub const NUM_COMMA_DOT_PATTERN: &str =
+    r#"^[ \t\n\r]*[0-9]{1,3}(,[0-9]{3,3})*([.][0-9]+)?[ \t\n\r]*$"#;
 pub const NUM_DASH_PATTERN: &str = r#"^[ \t\n\r]*-[ \t\n\r]*$"#;
-pub const NUM_DOT_COMMA_PATTERN: &str = r#"^[ \t\n\r]*[0-9]{1,3}([.][0-9]{3,3})*(,[0-9]+)?[ \t\n\r]*$"#;
-pub const NUM_SPACE_DOT_PATTERN: &str = r#"^[ \t\n\r]*[0-9]{1,3}([ \xA0][0-9]{3,3})*([.][0-9]+)?[ \t\n\r]*$"#;
-pub const NUM_SPACE_COMMA_PATTERN: &str = r#"^[ \t\n\r]*[0-9]{1,3}([ \xA0][0-9]{3,3})*(,[0-9]+)?[ \t\n\r]*$"#;
-pub const NUM_CANONICALIZATION_PATTERN: &str = r#"^[ \t\n\r]*0*([1-9][0-9]*)?(([.]0*)[ \t\n\r]*$|([.][0-9]*[1-9])0*[ \t\n\r]*$|[ \t\n\r]*$)"#;
+pub const NUM_DOT_COMMA_PATTERN: &str =
+    r#"^[ \t\n\r]*[0-9]{1,3}([.][0-9]{3,3})*(,[0-9]+)?[ \t\n\r]*$"#;
+pub const NUM_SPACE_DOT_PATTERN: &str =
+    r#"^[ \t\n\r]*[0-9]{1,3}([ \xA0][0-9]{3,3})*([.][0-9]+)?[ \t\n\r]*$"#;
+pub const NUM_SPACE_COMMA_PATTERN: &str =
+    r#"^[ \t\n\r]*[0-9]{1,3}([ \xA0][0-9]{3,3})*(,[0-9]+)?[ \t\n\r]*$"#;
+pub const NUM_CANONICALIZATION_PATTERN: &str =
+    r#"^[ \t\n\r]*0*([1-9][0-9]*)?(([.]0*)[ \t\n\r]*$|([.][0-9]*[1-9])0*[ \t\n\r]*$|[ \t\n\r]*$)"#;
 pub const SAKA_MONTH_PATTERN: &str = r#"(C\S*ait|\u091A\u0948\u0924\u094D\u0930)|(Vai|\u0935\u0948\u0936\u093E\u0916|\u092C\u0948\u0938\u093E\u0916)|(Jy|\u091C\u094D\u092F\u0947\u0937\u094D\u0920)|(dha|\u1E0Dha|\u0906\u0937\u093E\u0922|\u0906\u0937\u093E\u0922\u093C)|(vana|\u015Ar\u0101va\u1E47a|\u0936\u094D\u0930\u093E\u0935\u0923|\u0938\u093E\u0935\u0928)|(Bh\S+dra|Pro\u1E63\u1E6Dhapada|\u092D\u093E\u0926\u094D\u0930\u092A\u0926|\u092D\u093E\u0926\u094B)|(in|\u0906\u0936\u094D\u0935\u093F\u0928)|(K\S+rti|\u0915\u093E\u0930\u094D\u0924\u093F\u0915)|(M\S+rga|Agra|\u092E\u093E\u0930\u094D\u0917\u0936\u0940\u0930\u094D\u0937|\u0905\u0917\u0939\u0928)|(Pau|\u092A\u094C\u0937)|(M\S+gh|\u092E\u093E\u0918)|(Ph\S+lg|\u092B\u093E\u0932\u094D\u0917\u0941\u0928)"#;
 
 /// Lower-cased month token → month number.

@@ -149,7 +149,9 @@ fn days_in_month(y: i64, m: i64) -> i64 {
 
 /// Python `datetime(y, m, d)` validity.
 fn check_date(y: &str, m: i64, d: &str) -> bool {
-    let (Some(y), Some(d)) = (num(y), num(d)) else { return false };
+    let (Some(y), Some(d)) = (num(y), num(d)) else {
+        return false;
+    };
     (1..=9999).contains(&y) && (1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m)
 }
 
@@ -190,13 +192,25 @@ fn date_day_month(s: &str, pat: &'static str, tbl: Option<MonthTable>, dy: usize
 }
 
 /// day + month + year (`YYYY-MM-DD`)
-fn date_day_month_year(s: &str, pat: &'static str, tbl: Option<MonthTable>, dy: usize, mo: usize, yr: usize) -> R {
+fn date_day_month_year(
+    s: &str,
+    pat: &'static str,
+    tbl: Option<MonthTable>,
+    dy: usize,
+    mo: usize,
+    yr: usize,
+) -> R {
     let c = caps(pat, s).ok_or(Invalid)?;
     let y = yr4(g(&c, yr).ok_or(Invalid)?);
     let day = z2(g(&c, dy).ok_or(Invalid)?);
     let m = month_of(tbl, g(&c, mo).ok_or(Invalid)?).ok_or(Invalid)?;
     if check_date(&y, m, &day) {
-        Ok(format!("{}-{:02}-{}", to_ascii_digits(&y), m, to_ascii_digits(&day)))
+        Ok(format!(
+            "{}-{:02}-{}",
+            to_ascii_digits(&y),
+            m,
+            to_ascii_digits(&day)
+        ))
     } else {
         Err(Invalid)
     }
@@ -227,7 +241,11 @@ fn dk_month_ok(c: &Captures<'_>, end: usize, per: usize) -> bool {
 
 fn canonical_number(s: &str) -> R {
     let c = caps(NUM_CANONICALIZATION_PATTERN, s).ok_or(Invalid)?;
-    Ok(format!("{}{}", g(&c, 1).unwrap_or("0"), g(&c, 4).unwrap_or("")))
+    Ok(format!(
+        "{}{}",
+        g(&c, 1).unwrap_or("0"),
+        g(&c, 4).unwrap_or("")
+    ))
 }
 
 fn is_decimal(s: &str) -> bool {
@@ -288,13 +306,36 @@ fn datedaymonthyear_tr2(s: &str) -> R {
     date_day_month_year(s, DAYMONTHYEAR_PATTERN, None, 1, 2, 3)
 }
 fn datedaymonthyear_tr4(s: &str) -> R {
-    date_day_month_year(&to_ascii_digits_devanagari(s), DAYMONTHYEAR_PATTERN, None, 1, 2, 3)
+    date_day_month_year(
+        &to_ascii_digits_devanagari(s),
+        DAYMONTHYEAR_PATTERN,
+        None,
+        1,
+        2,
+        3,
+    )
 }
 fn to_ascii_digits_devanagari(s: &str) -> String {
-    s.chars().map(|c| if ('\u{966}'..='\u{96F}').contains(&c) { char::from(b'0' + (c as u32 - 0x966) as u8) } else { c }).collect()
+    s.chars()
+        .map(|c| {
+            if ('\u{966}'..='\u{96F}').contains(&c) {
+                char::from(b'0' + (c as u32 - 0x966) as u8)
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 fn to_ascii_digits_jp(s: &str) -> String {
-    s.chars().map(|c| if ('\u{FF10}'..='\u{FF19}').contains(&c) { char::from(b'0' + (c as u32 - 0xFF10) as u8) } else { c }).collect()
+    s.chars()
+        .map(|c| {
+            if ('\u{FF10}'..='\u{FF19}').contains(&c) {
+                char::from(b'0' + (c as u32 - 0xFF10) as u8)
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 fn datemonthdayyear(s: &str) -> R {
     date_day_month_year(s, MONTHDAYYEAR_PATTERN, None, 2, 1, 3)
@@ -360,7 +401,11 @@ fn datemonthyeardk(s: &str) -> R {
 fn datemonthyearin(s: &str) -> R {
     let c = caps(MONTHYEAR_IN_PATTERN, s).ok_or(Invalid)?;
     let m = gregorian_hindi_month_number(&c[1]).ok_or(Invalid)?;
-    Ok(format!("{}-{:02}", yr4(&to_ascii_digits_devanagari(&c[2])), m))
+    Ok(format!(
+        "{}-{:02}",
+        yr4(&to_ascii_digits_devanagari(&c[2])),
+        m
+    ))
 }
 
 fn datedaymonthyearin(s: &str, pat: &'static str) -> R {
@@ -380,7 +425,20 @@ fn datedaymonthyearin(s: &str, pat: &'static str) -> R {
 
 fn saka_to_gregorian(s_yr: i64, s_mo: i64, s_day: i64) -> Option<(i64, i64, i64)> {
     const LEN: [i64; 12] = [30, 31, 31, 31, 31, 31, 30, 30, 30, 30, 30, 30];
-    const OFF: [(i64, i64, i64); 12] = [(3, 22, 0), (4, 21, 0), (5, 22, 0), (6, 22, 0), (7, 23, 0), (8, 23, 0), (9, 23, 0), (10, 23, 0), (11, 22, 0), (12, 22, 0), (1, 21, 1), (2, 20, 1)];
+    const OFF: [(i64, i64, i64); 12] = [
+        (3, 22, 0),
+        (4, 21, 0),
+        (5, 22, 0),
+        (6, 22, 0),
+        (7, 23, 0),
+        (8, 23, 0),
+        (9, 23, 0),
+        (10, 23, 0),
+        (11, 22, 0),
+        (12, 22, 0),
+        (1, 21, 1),
+        (2, 20, 1),
+    ];
     const LAST: [i64; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     let leap = |y: i64| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
     let mut g_yr = s_yr + 78;
@@ -419,7 +477,10 @@ fn saka_to_gregorian(s_yr: i64, s_mo: i64, s_day: i64) -> Option<(i64, i64, i64)
 fn calindaymonthyear(s: &str) -> R {
     let c = caps(DAYMONTHYEAR_IN_IND_PATTERN, s).ok_or(Invalid)?;
     let mc = caps(SAKA_MONTH_PATTERN, &c[2]).ok_or(Invalid)?;
-    let mo = (1..=12).rev().find(|i| mc.get(*i).is_some()).ok_or(Invalid)? as i64;
+    let mo = (1..=12)
+        .rev()
+        .find(|i| mc.get(*i).is_some())
+        .ok_or(Invalid)? as i64;
     let day = num(&c[1]).ok_or(Invalid)?;
     let yr_s = g(&c, 15).ok_or(Invalid)?;
     let yr_s = to_ascii_digits_devanagari(yr_s);
@@ -555,7 +616,11 @@ fn numdotdecimalin(s: &str) -> R {
     let groups: Vec<&str> = (1..c.len()).filter_map(|i| g(&c, i)).collect();
     let last = groups.last().ok_or(Invalid)?;
     let fract = if last.starts_with('.') { *last } else { "" };
-    Ok(format!("{}{}", strip_chars(groups[0], &[',', ' ', '\u{A0}']), fract))
+    Ok(format!(
+        "{}{}",
+        strip_chars(groups[0], &[',', ' ', '\u{A0}']),
+        fract
+    ))
 }
 fn numdotdecimalin_tr4(s: &str) -> R {
     canonical_number(&numdotdecimalin(s)?)
@@ -579,7 +644,10 @@ fn numunitdecimal_tr4(s: &str) -> R {
 fn numunitdecimal_apos(s: &str) -> R {
     let s = to_ascii_digits_jp(s);
     let c = caps(NUM_UNIT_DECIMAL_APOS_PATTERN, &s).ok_or(Invalid)?;
-    let major = strip_chars(&strip_chars(&c[1], APOS), &['.', ',', '\u{FF07}', '\u{FF0C}', '\u{FF0E}']);
+    let major = strip_chars(
+        &strip_chars(&c[1], APOS),
+        &['.', ',', '\u{FF07}', '\u{FF0C}', '\u{FF0E}'],
+    );
     let fract = z2(&c[3]);
     if major.is_empty() || fract.is_empty() {
         return Err(Invalid);
@@ -592,7 +660,11 @@ fn numunitdecimalin(s: &str) -> R {
     if groups.len() < 2 {
         return Err(Invalid);
     }
-    Ok(format!("{}.{}", strip_chars(groups[0], &[',', ' ', '\u{A0}']), z2(groups[groups.len() - 2])))
+    Ok(format!(
+        "{}.{}",
+        strip_chars(groups[0], &[',', ' ', '\u{A0}']),
+        z2(groups[groups.len() - 2])
+    ))
 }
 fn zerodash(s: &str) -> R {
     if re(ZERO_DASH_PATTERN).is_match(s) {
@@ -611,10 +683,18 @@ fn tr1(name: &str, s: &str) -> R {
         "dateslasheu" => dateslasheu(s),
         "datedotus" => datedotus(s),
         "datedoteu" => datedoteu(s),
-        "datelongus" => date_day_month_year(s, DATE_LONG_US_TR1_PATTERN, Some(monthnumber), 2, 1, 3),
-        "dateshortus" => date_day_month_year(s, DATE_SHORT_US_TR1_PATTERN, Some(monthnumber), 2, 1, 3),
-        "datelonguk" => date_day_month_year(s, DATE_LONG_UK_TR1_PATTERN, Some(monthnumber), 1, 2, 3),
-        "dateshortuk" => date_day_month_year(s, DATE_SHORT_UK_TR1_PATTERN, Some(monthnumber), 1, 2, 3),
+        "datelongus" => {
+            date_day_month_year(s, DATE_LONG_US_TR1_PATTERN, Some(monthnumber), 2, 1, 3)
+        }
+        "dateshortus" => {
+            date_day_month_year(s, DATE_SHORT_US_TR1_PATTERN, Some(monthnumber), 2, 1, 3)
+        }
+        "datelonguk" => {
+            date_day_month_year(s, DATE_LONG_UK_TR1_PATTERN, Some(monthnumber), 1, 2, 3)
+        }
+        "dateshortuk" => {
+            date_day_month_year(s, DATE_SHORT_UK_TR1_PATTERN, Some(monthnumber), 1, 2, 3)
+        }
         "numcommadot" => {
             if re(NUM_COMMA_DOT_PATTERN).is_match(s) {
                 Ok(s.replace(',', ""))
@@ -657,10 +737,18 @@ fn tr1(name: &str, s: &str) -> R {
                 Err(Invalid)
             }
         }
-        "datelongdaymonthuk" => date_day_month(s, DAYMONTH_LONG_EN_TR1_PATTERN, Some(monthnumber), 1, 2),
-        "dateshortdaymonthuk" => date_day_month(s, DAYMONTH_SHORT_EN_TR1_PATTERN, Some(monthnumber), 1, 2),
-        "datelongmonthdayus" => date_day_month(s, MONTHDAY_LONG_EN_TR1_PATTERN, Some(monthnumber), 2, 1),
-        "dateshortmonthdayus" => date_day_month(s, MONTHDAY_SHORT_EN_TR1_PATTERN, Some(monthnumber), 2, 1),
+        "datelongdaymonthuk" => {
+            date_day_month(s, DAYMONTH_LONG_EN_TR1_PATTERN, Some(monthnumber), 1, 2)
+        }
+        "dateshortdaymonthuk" => {
+            date_day_month(s, DAYMONTH_SHORT_EN_TR1_PATTERN, Some(monthnumber), 1, 2)
+        }
+        "datelongmonthdayus" => {
+            date_day_month(s, MONTHDAY_LONG_EN_TR1_PATTERN, Some(monthnumber), 2, 1)
+        }
+        "dateshortmonthdayus" => {
+            date_day_month(s, MONTHDAY_SHORT_EN_TR1_PATTERN, Some(monthnumber), 2, 1)
+        }
         "dateslashdaymontheu" => {
             let c = caps(DAYMONTHSLASH_PATTERN, s).ok_or(Invalid)?;
             Ok(format!("--{}-{}", z2(&c[2]), z2(&c[1])))
@@ -670,9 +758,13 @@ fn tr1(name: &str, s: &str) -> R {
             Ok(format!("--{}-{}", z2(&c[1]), z2(&c[2])))
         }
         "datelongyearmonth" => date_month_year(s, YEARMONTH_LONG_EN_TR1_PATTERN, monthnumber, 2, 1),
-        "dateshortyearmonth" => date_month_year(s, YEARMONTH_SHORT_EN_TR1_PATTERN, monthnumber, 2, 1),
+        "dateshortyearmonth" => {
+            date_month_year(s, YEARMONTH_SHORT_EN_TR1_PATTERN, monthnumber, 2, 1)
+        }
         "datelongmonthyear" => date_month_year(s, MONTHYEAR_LONG_EN_TR1_PATTERN, monthnumber, 1, 2),
-        "dateshortmonthyear" => date_month_year(s, MONTHYEAR_SHORT_EN_TR1_PATTERN, monthnumber, 1, 2),
+        "dateshortmonthyear" => {
+            date_month_year(s, MONTHYEAR_SHORT_EN_TR1_PATTERN, monthnumber, 1, 2)
+        }
         _ => Err(TransformError::UnknownFormat),
     }
 }
@@ -684,13 +776,17 @@ fn tr2(name: &str, s: &str) -> R {
         "datedaymonth" => datedaymonth_tr2(s),
         "datedaymonthen" => date_day_month(s, DAYMONTH_EN_PATTERN, Some(monthnumber), 1, 2),
         "datedaymonthyear" => datedaymonthyear_tr2(s),
-        "datedaymonthyearen" => date_day_month_year(s, DAYMONTHYEAR_EN_PATTERN, Some(monthnumber), 1, 2, 3),
+        "datedaymonthyearen" => {
+            date_day_month_year(s, DAYMONTHYEAR_EN_PATTERN, Some(monthnumber), 1, 2, 3)
+        }
         "dateerayearmonthdayjp" => dateerayearmonthdayjp(s),
         "dateerayearmonthjp" => dateerayearmonthjp(s),
         "datemonthday" => datemonthday(s),
         "datemonthdayen" => date_day_month(s, MONTHDAY_EN_PATTERN, Some(monthnumber), 2, 1),
         "datemonthdayyear" => datemonthdayyear(s),
-        "datemonthdayyearen" => date_day_month_year(s, MONTHDAYYEAR_EN_PATTERN, Some(monthnumber), 2, 1, 3),
+        "datemonthdayyearen" => {
+            date_day_month_year(s, MONTHDAYYEAR_EN_PATTERN, Some(monthnumber), 2, 1, 3)
+        }
         "datemonthyearen" => date_month_year(s, MONTHYEAR_EN_PATTERN, monthnumber, 1, 2),
         "dateyearmonthdaycjk" => dateyearmonthdaycjk(s),
         "dateyearmonthen" => date_month_year(s, YEARMONTH_EN_PATTERN, monthnumber, 2, 1),
@@ -734,55 +830,84 @@ fn tr4(name: &str, s: &str) -> R {
     match name {
         "date-day-month" => datedaymonth_tr2(s),
         "date-day-monthname-bg" => dm(s, DAYMONTH_BG_PATTERN),
-        "date-day-monthname-cs" => date_day_month(s, DAYMONTH_CS_PATTERN, Some(monthnumbercs), 1, 2),
+        "date-day-monthname-cs" => {
+            date_day_month(s, DAYMONTH_CS_PATTERN, Some(monthnumbercs), 1, 2)
+        }
         "date-day-monthname-da" | "date-day-monthname-sv" => datedaymonthdk(s),
         "date-day-monthname-de" => dm(s, DAYMONTH_DE_PATTERN),
         "date-day-monthname-el" => dm(s, DAYMONTH_EL_PATTERN),
         "date-day-monthname-en" => dm(s, DAYMONTH_EN_PATTERN),
         "date-day-monthname-es" => dm(s, DAYMONTH_ES_PATTERN),
         "date-day-monthname-et" => dm(s, DAYMONTH_ET_PATTERN),
-        "date-day-monthname-fi" => date_day_month(s, DAYMONTH_FI_PATTERN, Some(monthnumberfi), 1, 2),
+        "date-day-monthname-fi" => {
+            date_day_month(s, DAYMONTH_FI_PATTERN, Some(monthnumberfi), 1, 2)
+        }
         "date-day-monthname-fr" => dm(s, DAYMONTH_FR_PATTERN),
-        "date-day-monthname-hr" => date_day_month(s, DAYMONTH_HR_PATTERN, Some(monthnumberhr), 1, 2),
+        "date-day-monthname-hr" => {
+            date_day_month(s, DAYMONTH_HR_PATTERN, Some(monthnumberhr), 1, 2)
+        }
         "date-day-monthname-it" => dm(s, DAYMONTH_IT_PATTERN),
         "date-day-monthname-lv" => dm(s, DAYMONTH_LV_PATTERN),
         "date-day-monthname-nl" => dm(s, DAYMONTH_NL_PATTERN),
         "date-day-monthname-no" => dm(s, DAYMONTH_NO_PATTERN),
-        "date-day-monthname-pl" => date_day_month(s, DAYMONTH_PL_PATTERN, Some(monthnumberpl), 1, 2),
+        "date-day-monthname-pl" => {
+            date_day_month(s, DAYMONTH_PL_PATTERN, Some(monthnumberpl), 1, 2)
+        }
         "date-day-monthname-pt" => dm(s, DAYMONTH_PT_PATTERN),
         "date-day-monthname-ro" => dm(s, DAYMONTH_RO_PATTERN),
         "date-day-monthname-sk" => dm(s, DAYMONTH_SK_PATTERN),
         "date-day-monthname-sl" => dm(s, DAYMONTH_SL_PATTERN),
-        "date-day-monthroman" => date_day_month(s, DAYMONTH_ROMAN_PATTERN, Some(monthnumberroman), 1, 2),
+        "date-day-monthroman" => {
+            date_day_month(s, DAYMONTH_ROMAN_PATTERN, Some(monthnumberroman), 1, 2)
+        }
         "date-day-month-year" => datedaymonthyear_tr4(s),
         "date-day-monthname-year-bg" => dmy(s, DAYMONTHYEAR_BG_PATTERN),
-        "date-day-monthname-year-cs" => date_day_month_year(s, DAYMONTHYEAR_CS_PATTERN, Some(monthnumbercs), 1, 2, 3),
+        "date-day-monthname-year-cs" => {
+            date_day_month_year(s, DAYMONTHYEAR_CS_PATTERN, Some(monthnumbercs), 1, 2, 3)
+        }
         "date-day-monthname-year-da" | "date-day-monthname-year-sv" => datedaymonthyeardk(s),
         "date-day-monthname-year-de" => dmy(s, DAYMONTHYEAR_DE_PATTERN),
         "date-day-monthname-year-el" => dmy(s, DAYMONTHYEAR_EL_PATTERN),
         "date-day-monthname-year-en" => dmy(s, DAYMONTHYEAR_EN_PATTERN),
         "date-day-monthname-year-es" => dmy(s, DAYMONTHYEAR_ES_PATTERN),
         "date-day-monthname-year-et" => dmy(s, DAYMONTHYEAR_ET_PATTERN),
-        "date-day-monthname-year-fi" => date_day_month_year(s, DAYMONTHYEAR_FI_PATTERN, Some(monthnumberfi), 1, 2, 3),
+        "date-day-monthname-year-fi" => {
+            date_day_month_year(s, DAYMONTHYEAR_FI_PATTERN, Some(monthnumberfi), 1, 2, 3)
+        }
         "date-day-monthname-year-fr" => dmy(s, DAYMONTHYEAR_FR_PATTERN),
         "date-day-monthname-year-hi" => datedaymonthyearin(s, DAYMONTHYEAR_IN_PATTERN_TR4),
-        "date-day-monthname-year-hr" => date_day_month_year(s, DAYMONTHYEAR_HR_PATTERN, Some(monthnumberhr), 1, 2, 3),
+        "date-day-monthname-year-hr" => {
+            date_day_month_year(s, DAYMONTHYEAR_HR_PATTERN, Some(monthnumberhr), 1, 2, 3)
+        }
         "date-day-monthname-year-it" => dmy(s, DAYMONTHYEAR_IT_PATTERN),
         "date-day-monthname-year-nl" => dmy(s, DAYMONTHYEAR_NL_PATTERN),
         "date-day-monthname-year-no" => dmy(s, DAYMONTHYEAR_NO_PATTERN),
-        "date-day-monthname-year-pl" => date_day_month_year(s, DAYMONTHYEAR_PL_PATTERN, Some(monthnumberpl), 1, 2, 3),
+        "date-day-monthname-year-pl" => {
+            date_day_month_year(s, DAYMONTHYEAR_PL_PATTERN, Some(monthnumberpl), 1, 2, 3)
+        }
         "date-day-monthname-year-pt" => dmy(s, DAYMONTHYEAR_PT_PATTERN),
         "date-day-monthname-year-ro" => dmy(s, DAYMONTHYEAR_RO_PATTERN),
         "date-day-monthname-year-sk" => dmy(s, DAYMONTHYEAR_SK_PATTERN),
         "date-day-monthname-year-sl" => dmy(s, DAYMONTHYEAR_SL_PATTERN),
-        "date-day-monthroman-year" => date_day_month_year(s, DAYMONTHYEAR_ROMAN_PATTERN, Some(monthnumberroman), 1, 2, 7),
+        "date-day-monthroman-year" => date_day_month_year(
+            s,
+            DAYMONTHYEAR_ROMAN_PATTERN,
+            Some(monthnumberroman),
+            1,
+            2,
+            7,
+        ),
         "date-ind-day-monthname-year-hi" => calindaymonthyear(s),
         "date-jpn-era-year-month-day" => dateerayearmonthdayjp(s),
         "date-jpn-era-year-month" => dateerayearmonthjp(s),
         "date-monthname-day-en" => date_day_month(s, MONTHDAY_EN_PATTERN, Some(monthnumber), 2, 1),
         "date-monthname-day-hu" => date_day_month(s, MONTHDAY_HU_PATTERN, Some(monthnumber), 2, 1),
-        "date-monthname-day-lt" => date_day_month(s, MONTHDAY_LT_PATTERN, Some(monthnumberlt), 2, 1),
-        "date-monthname-day-year-en" => date_day_month_year(s, MONTHDAYYEAR_EN_PATTERN, Some(monthnumber), 2, 1, 3),
+        "date-monthname-day-lt" => {
+            date_day_month(s, MONTHDAY_LT_PATTERN, Some(monthnumberlt), 2, 1)
+        }
+        "date-monthname-day-year-en" => {
+            date_day_month_year(s, MONTHDAYYEAR_EN_PATTERN, Some(monthnumber), 2, 1, 3)
+        }
         "date-month-day" => datemonthday(s),
         "date-month-day-year" => datemonthdayyear(s),
         "date-month-year" => datemonthyear_tr4(s),
@@ -806,14 +931,22 @@ fn tr4(name: &str, s: &str) -> R {
         "date-monthname-year-ro" => my(s, MONTHYEAR_RO_PATTERN),
         "date-monthname-year-sk" => my(s, MONTHYEAR_SK_PATTERN),
         "date-monthname-year-sl" => my(s, MONTHYEAR_SL_PATTERN),
-        "date-monthroman-year" => date_month_year(s, MONTHYEAR_ROMAN_PATTERN, monthnumberroman, 1, 6),
-        "date-year-day-monthname-lv" => date_day_month_year(s, YEARDAYMONTH_LV_PATTERN, Some(monthnumber), 2, 3, 1),
+        "date-monthroman-year" => {
+            date_month_year(s, MONTHYEAR_ROMAN_PATTERN, monthnumberroman, 1, 6)
+        }
+        "date-year-day-monthname-lv" => {
+            date_day_month_year(s, YEARDAYMONTH_LV_PATTERN, Some(monthnumber), 2, 3, 1)
+        }
         "date-year-month" => dateyearmonth_tr4(s),
         "date-year-month-day" => dateyearmonthday(s),
         "date-year-monthname-en" => date_month_year(s, YEARMONTH_EN_PATTERN, monthnumber, 2, 1),
         "date-year-monthname-hu" => date_month_year(s, YEARMONTH_HU_PATTERN, monthnumber, 2, 1),
-        "date-year-monthname-day-hu" => date_day_month_year(s, YEARMONTHDAY_HU_PATTERN, Some(monthnumber), 3, 2, 1),
-        "date-year-monthname-day-lt" => date_day_month_year(s, YEARMONTHDAY_LT_PATTERN, Some(monthnumberlt), 3, 2, 1),
+        "date-year-monthname-day-hu" => {
+            date_day_month_year(s, YEARMONTHDAY_HU_PATTERN, Some(monthnumber), 3, 2, 1)
+        }
+        "date-year-monthname-day-lt" => {
+            date_day_month_year(s, YEARMONTHDAY_LT_PATTERN, Some(monthnumberlt), 3, 2, 1)
+        }
         "date-year-monthname-lt" => date_month_year(s, YEARMONTH_LT_PATTERN, monthnumberlt, 2, 1),
         "date-year-monthname-lv" => date_month_year(s, YEARMONTH_LV_PATTERN, monthnumber, 2, 1),
         "fixed-empty" => Ok(String::new()),
@@ -830,8 +963,12 @@ fn tr4(name: &str, s: &str) -> R {
 
 fn tr5(name: &str, s: &str) -> R {
     match name {
-        "date-day-monthname-cy" => date_day_month(s, DAYMONTH_CY_PATTERN, Some(monthnumbercy), 1, 2),
-        "date-day-monthname-year-cy" => date_day_month_year(s, DAYMONTHYEAR_CY_PATTERN, Some(monthnumbercy), 1, 2, 3),
+        "date-day-monthname-cy" => {
+            date_day_month(s, DAYMONTH_CY_PATTERN, Some(monthnumbercy), 1, 2)
+        }
+        "date-day-monthname-year-cy" => {
+            date_day_month_year(s, DAYMONTHYEAR_CY_PATTERN, Some(monthnumbercy), 1, 2, 3)
+        }
         "date-monthname-year-cy" => date_month_year(s, MONTHYEAR_CY_PATTERN, monthnumbercy, 1, 2),
         "num-comma-decimal-apos" => numcommadecimal_apos(s),
         "num-dot-decimal-apos" => numdotdecimal_apos(s),
@@ -843,8 +980,31 @@ fn tr5(name: &str, s: &str) -> R {
 // ------------------------------------------------------------------------------------
 // SEC transformations (2015-08-31 and later additions) without lookup tables
 
-const ONES: [&str; 20] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
-const TENS: [&str; 10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+const ONES: [&str; 20] = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+];
+const TENS: [&str; 10] = [
+    "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
 
 /// English number words ("one hundred twenty-three thousand", "no", "none") → integer text.
 fn words_to_number(s: &str) -> Option<String> {
@@ -856,7 +1016,10 @@ fn words_to_number(s: &str) -> Option<String> {
     let mut total: u128 = 0;
     let mut current: u128 = 0;
     let mut any = false;
-    for w in t.split(|c: char| c.is_whitespace() || c == '-' || c == ',').filter(|w| !w.is_empty()) {
+    for w in t
+        .split(|c: char| c.is_whitespace() || c == '-' || c == ',')
+        .filter(|w| !w.is_empty())
+    {
         if w == "and" {
             continue;
         }
@@ -887,7 +1050,11 @@ fn words_to_number(s: &str) -> Option<String> {
 
 fn duration(s: &str, unit: char) -> R {
     let t = s.trim();
-    let v = if let Some(n) = crate::schema::is_decimal_lexical(t).then(|| t.to_string()) { n } else { words_to_number(t).ok_or(Invalid)? };
+    let v = if let Some(n) = crate::schema::is_decimal_lexical(t).then(|| t.to_string()) {
+        n
+    } else {
+        words_to_number(t).ok_or(Invalid)?
+    };
     let d = crossfoot_core::Decimal::parse(&v).ok_or(Invalid)?;
     if d.is_negative() {
         return Err(Invalid);
@@ -896,7 +1063,10 @@ fn duration(s: &str, unit: char) -> R {
     Ok(match unit {
         'Y' => format!("P{}Y", c),
         'M' => format!("P{}M", c),
-        'W' => format!("P{}D", crossfoot_core::Decimal::from_i64(7).mul(&d).canonical()),
+        'W' => format!(
+            "P{}D",
+            crossfoot_core::Decimal::from_i64(7).mul(&d).canonical()
+        ),
         'D' => format!("P{}D", c),
         _ => format!("PT{}H", c),
     })
@@ -927,7 +1097,11 @@ fn sec(name: &str, s: &str) -> R {
         "datequarterend" => {
             let re_q = Regex::new(r"(?i)^\s*(?:(first|1st|second|2nd|third|3rd|fourth|4th|q[1-4])\s*(?:quarter)?|(q[1-4]))[\s,]*(\d{2}|\d{4})\s*$").map_err(|_| Invalid)?;
             let c = re_q.captures(t).ok_or(Invalid)?;
-            let q = c.get(1).or(c.get(2)).map(|m| m.as_str().to_lowercase()).ok_or(Invalid)?;
+            let q = c
+                .get(1)
+                .or(c.get(2))
+                .map(|m| m.as_str().to_lowercase())
+                .ok_or(Invalid)?;
             let qn = match q.as_str() {
                 "first" | "1st" | "q1" => 1,
                 "second" | "2nd" | "q2" => 2,
@@ -935,7 +1109,11 @@ fn sec(name: &str, s: &str) -> R {
                 _ => 4,
             };
             let y = yr4(&c[3]);
-            Ok(format!("{}-{}", y, ["03-31", "06-30", "09-30", "12-31"][qn - 1]))
+            Ok(format!(
+                "{}-{}",
+                y,
+                ["03-31", "06-30", "09-30", "12-31"][qn - 1]
+            ))
         }
         _ => Err(TransformError::UnknownFormat),
     }
@@ -957,11 +1135,20 @@ mod tests {
     #[test]
     fn unknown_formats() {
         assert_eq!(t(IXT1, "foobar", "1"), Err(TransformError::UnknownFormat));
-        assert_eq!(t("http://example.com/x", "numdotdecimal", "1"), Err(TransformError::UnknownFormat));
+        assert_eq!(
+            t("http://example.com/x", "numdotdecimal", "1"),
+            Err(TransformError::UnknownFormat)
+        );
         // a TR2 name is not part of TR1
-        assert_eq!(t(IXT1, "numdotdecimal", "1"), Err(TransformError::UnknownFormat));
+        assert_eq!(
+            t(IXT1, "numdotdecimal", "1"),
+            Err(TransformError::UnknownFormat)
+        );
         // TR4 names are hyphenated
-        assert_eq!(t(IXT4, "numdotdecimal", "1"), Err(TransformError::UnknownFormat));
+        assert_eq!(
+            t(IXT4, "numdotdecimal", "1"),
+            Err(TransformError::UnknownFormat)
+        );
         assert!(is_defined(&QName::new(IXT2, "zerodash")));
         assert!(!is_defined(&QName::new(IXT2, "num-dot-decimal")));
     }
@@ -1030,7 +1217,12 @@ mod tests {
         ok(IXT2, "datedaymonthyearen", "31 December 2024", "2024-12-31");
         ok(IXT2, "datedaymonthyearen", "1st January 2025", "2025-01-01");
         ok(IXT2, "datedaymonthyearen", "31 DEC 24", "2024-12-31");
-        ok(IXT2, "datemonthdayyearen", "December 31, 2024", "2024-12-31");
+        ok(
+            IXT2,
+            "datemonthdayyearen",
+            "December 31, 2024",
+            "2024-12-31",
+        );
         ok(IXT2, "datedaymonth", "31/12", "--12-31");
         bad(IXT2, "datedaymonth", "31/04");
         ok(IXT2, "datedaymonthen", "31 December", "--12-31");
@@ -1041,7 +1233,12 @@ mod tests {
         ok(IXT2, "dateyearmonthen", "2024 December", "2024-12");
         ok(IXT2, "numunitdecimal", "12 dollars 50 cents", "12.50");
         ok(IXT2, "numunitdecimal", "1,234 euro 5", "1234.05");
-        ok(IXT2, "dateerayearmonthdayjp", "平成元年5月1日", "1989-05-01");
+        ok(
+            IXT2,
+            "dateerayearmonthdayjp",
+            "平成元年5月1日",
+            "1989-05-01",
+        );
         ok(IXT2, "dateerayearmonthjp", "令和2年3月", "2020-03");
         ok(IXT2, "dateyearmonthdaycjk", "2024年12月31日", "2024-12-31");
         ok(IXT2, "dateyearmonthcjk", "２０２４年１２月", "2024-12");
@@ -1054,10 +1251,20 @@ mod tests {
         bad(IXT3, "datemonthyear", "13/2024");
         ok(IXT3, "dateyearmonthday", "2024-12-31", "2024-12-31");
         ok(IXT3, "datedaymonthdk", "31. dec.", "--12-31");
-        ok(IXT3, "datedaymonthyeardk", "31. december 2024", "2024-12-31");
+        ok(
+            IXT3,
+            "datedaymonthyeardk",
+            "31. december 2024",
+            "2024-12-31",
+        );
         ok(IXT3, "datemonthyeardk", "dec. 2024", "2024-12");
         ok(IXT3, "numdotdecimalin", "1,23,456.78", "123456.78");
-        ok(IXT3, "numunitdecimalin", "1,23,456 rupees 50 paise", "123456.50");
+        ok(
+            IXT3,
+            "numunitdecimalin",
+            "1,23,456 rupees 50 paise",
+            "123456.50",
+        );
         ok(IXT3, "datedaymonthyearin", "31 जनवरी 2024", "2024-01-31");
         ok(IXT3, "datedaymonthyearin", "३१ जनवरी २०२४", "2024-01-31");
         ok(IXT3, "datemonthyearin", "जनवरी 2024", "2024-01");
@@ -1078,19 +1285,84 @@ mod tests {
         ok(IXT4, "fixed-true", "x", "true");
         ok(IXT4, "fixed-false", "x", "false");
         ok(IXT4, "date-day-month-year", "31/12/2024", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-en", "31 December 2024", "2024-12-31");
-        ok(IXT4, "date-monthname-day-year-en", "December 31, 2024", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-de", "31. Dezember 2024", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-fr", "31 décembre 2024", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-es", "31 de diciembre de 2024", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-it", "31 dicembre 2024", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-nl", "31 december 2024", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-pl", "31 grudnia 2024", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-fi", "31. joulukuuta 2024", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-cs", "31. prosince 2024", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-da", "31. december 2024", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-sv", "31 dec 2024", "2024-12-31");
-        ok(IXT4, "date-day-monthroman-year", "31 XII 2024", "2024-12-31");
+        ok(
+            IXT4,
+            "date-day-monthname-year-en",
+            "31 December 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-monthname-day-year-en",
+            "December 31, 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthname-year-de",
+            "31. Dezember 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthname-year-fr",
+            "31 décembre 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthname-year-es",
+            "31 de diciembre de 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthname-year-it",
+            "31 dicembre 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthname-year-nl",
+            "31 december 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthname-year-pl",
+            "31 grudnia 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthname-year-fi",
+            "31. joulukuuta 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthname-year-cs",
+            "31. prosince 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthname-year-da",
+            "31. december 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthname-year-sv",
+            "31 dec 2024",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthroman-year",
+            "31 XII 2024",
+            "2024-12-31",
+        );
         ok(IXT4, "date-monthroman-year", "XII 2024", "2024-12");
         ok(IXT4, "date-day-monthname-en", "31 December", "--12-31");
         ok(IXT4, "date-monthname-day-en", "December 31", "--12-31");
@@ -1102,15 +1374,45 @@ mod tests {
         ok(IXT4, "date-monthname-year-en", "Dec 2024", "2024-12");
         ok(IXT4, "date-year-monthname-en", "2024 Dec", "2024-12");
         ok(IXT4, "date-monthname-year-de", "Dez 2024", "2024-12");
-        ok(IXT4, "date-year-monthname-day-hu", "2024. december 31", "2024-12-31");
-        ok(IXT4, "date-year-day-monthname-lv", "2024. gada 31. decembris", "2024-12-31");
+        ok(
+            IXT4,
+            "date-year-monthname-day-hu",
+            "2024. december 31",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-year-day-monthname-lv",
+            "2024. gada 31. decembris",
+            "2024-12-31",
+        );
         ok(IXT4, "date-monthname-day-hu", "december 31", "--12-31");
-        ok(IXT4, "date-jpn-era-year-month-day", "令和6年12月31日", "2024-12-31");
-        ok(IXT4, "date-day-monthname-year-hi", "31 जनवरी 2024", "2024-01-31");
-        ok(IXT4, "date-ind-day-monthname-year-hi", "10 Pausa 1946", "2024-12-31");
+        ok(
+            IXT4,
+            "date-jpn-era-year-month-day",
+            "令和6年12月31日",
+            "2024-12-31",
+        );
+        ok(
+            IXT4,
+            "date-day-monthname-year-hi",
+            "31 जनवरी 2024",
+            "2024-01-31",
+        );
+        ok(
+            IXT4,
+            "date-ind-day-monthname-year-hi",
+            "10 Pausa 1946",
+            "2024-12-31",
+        );
         bad(IXT4, "date-day-monthname-year-en", "32 December 2024");
         bad(IXT4, "date-day-monthname-year-en", "29 February 2023");
-        ok(IXT4, "date-day-monthname-year-en", "29 February 2024", "2024-02-29");
+        ok(
+            IXT4,
+            "date-day-monthname-year-en",
+            "29 February 2024",
+            "2024-02-29",
+        );
     }
 
     #[test]
@@ -1118,17 +1420,30 @@ mod tests {
         ok(IXT5, "num-dot-decimal-apos", "1'234'567.5", "1234567.5");
         ok(IXT5, "num-comma-decimal-apos", "1'234,5", "1234.5");
         ok(IXT5, "num-unit-decimal-apos", "1'234 Fr. 50", "1234.5");
-        ok(IXT5, "date-day-monthname-year-cy", "31 Rhagfyr 2024", "2024-12-31");
+        ok(
+            IXT5,
+            "date-day-monthname-year-cy",
+            "31 Rhagfyr 2024",
+            "2024-12-31",
+        );
         ok(IXT5, "date-monthname-year-cy", "Rhagfyr 2024", "2024-12");
         ok(IXT5, "date-day-monthname-cy", "31 Rhagfyr", "--12-31");
         // TR5 includes all of TR4
         ok(IXT5, "num-dot-decimal", "1,000", "1000");
-        assert_eq!(t(IXT4, "num-dot-decimal-apos", "1"), Err(TransformError::UnknownFormat));
+        assert_eq!(
+            t(IXT4, "num-dot-decimal-apos", "1"),
+            Err(TransformError::UnknownFormat)
+        );
     }
 
     #[test]
     fn sec_transforms() {
-        ok(IXT_SEC, "numwordsen", "one hundred twenty-three thousand four hundred fifty-six", "123456");
+        ok(
+            IXT_SEC,
+            "numwordsen",
+            "one hundred twenty-three thousand four hundred fifty-six",
+            "123456",
+        );
         ok(IXT_SEC, "numwordsen", "no", "0");
         ok(IXT_SEC, "numwordsen", "Twelve", "12");
         bad(IXT_SEC, "numwordsen", "lots");
@@ -1139,7 +1454,12 @@ mod tests {
         ok(IXT_SEC, "boolballotbox", "☒", "true");
         ok(IXT_SEC, "boolballotbox", "☐", "false");
         ok(IXT_SEC, "datequarterend", "Q3 2024", "2024-09-30");
-        ok(IXT_SEC, "datequarterend", "fourth quarter 2023", "2023-12-31");
+        ok(
+            IXT_SEC,
+            "datequarterend",
+            "fourth quarter 2023",
+            "2023-12-31",
+        );
         ok(IXT_SEC, "numinf", "x", "INF");
     }
 

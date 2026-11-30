@@ -41,7 +41,8 @@ pub const PRECISION_AND_DECIMALS_PRESENT: &str = "ix11.10.1.2:PrecisionAndDecima
 pub const PRECISION_AND_DECIMALS_ABSENT: &str = "ix11.10.1.2:PrecisionAndDecimalsAbsent";
 pub const NON_FRACTION_CHILD_ELEMENT_MIXED: &str = "ix11.10.1.1:NonFractionChildElementMixed";
 pub const NON_FRACTION_NESTED_NIL_MISMATCH: &str = "ix11.10.1.2:NonFractionNestedNilMismatch";
-pub const NON_FRACTION_NESTED_ATTRIBUTE_MISMATCH: &str = "ix11.10.1.2:NonFractionNestedAttributeMismatch";
+pub const NON_FRACTION_NESTED_ATTRIBUTE_MISMATCH: &str =
+    "ix11.10.1.2:NonFractionNestedAttributeMismatch";
 pub const NON_FRACTION_INCOMPLETE_CONTENT: &str = "ix11.10.1.1:NonFractionIncompleteContent";
 pub const INCOMPLETE_FRACTION: &str = "ix11.7.1.2:IncompleteFraction";
 pub const MULTIPLE_NUMERATOR_DENOMINATOR: &str = "ix11.7.1.2:MultipleNumeratorDenominator";

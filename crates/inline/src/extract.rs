@@ -5,7 +5,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crossfoot_core::xml::{resolve_uri, Node};
-use crossfoot_core::{ns, Atom, Decimal, Decimals, Diagnostic, Document, Fact, FactId, FactKind, Footnote, FootnoteRel, FootnoteTarget, Frag, InlineInfo, Instance, InstanceSource, QName};
+use crossfoot_core::{
+    ns, Atom, Decimal, Decimals, Diagnostic, Document, Fact, FactId, FactKind, Footnote,
+    FootnoteRel, FootnoteTarget, Frag, InlineInfo, Instance, InstanceSource, QName,
+};
 use crossfoot_instance::{parse_context, parse_unit};
 use indexmap::IndexMap;
 
@@ -98,7 +101,10 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
             None => false,
         };
         if !ok {
-            let msg = format!("{} is not an Inline XBRL document (root must be xhtml:html)", doc.uri);
+            let msg = format!(
+                "{} is not an Inline XBRL document (root must be xhtml:html)",
+                doc.uri
+            );
             match doc.document_element() {
                 Some(r) => diags.push(d(UNSUPPORTED_DOCUMENT_TYPE, msg, r)),
                 None => diags.push(Diagnostic::error(UNSUPPORTED_DOCUMENT_TYPE, msg)),
@@ -108,7 +114,12 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
         }
         usable.push(ok);
     }
-    let html_bases: Vec<EscapeCtx> = docs_ref.iter().map(|d| EscapeCtx { html_base: html_base(d) }).collect();
+    let html_bases: Vec<EscapeCtx> = docs_ref
+        .iter()
+        .map(|d| EscapeCtx {
+            html_base: html_base(d),
+        })
+        .collect();
 
     // ---- every ix element, by local name, in document order
     let mut ix_elems: Vec<(usize, Node<'_>)> = Vec::new();
@@ -122,7 +133,12 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
             }
         }
     }
-    let of = |local: &'static str| ix_elems.iter().filter(move |(_, n)| n.local() == local).copied();
+    let of = |local: &'static str| {
+        ix_elems
+            .iter()
+            .filter(move |(_, n)| n.local() == local)
+            .copied()
+    };
 
     // ---- ids
     let mut ids: HashMap<String, (usize, Node<'_>)> = HashMap::new();
@@ -135,16 +151,26 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
             let Some(id) = n.att("id") else { continue };
             let id = xtrim(id);
             if !local_ids.insert(id) {
-                diags.push(d(DUPLICATE_ID, format!("id '{}' is not unique in the document", id), n));
+                diags.push(d(
+                    DUPLICATE_ID,
+                    format!("id '{}' is not unique in the document", id),
+                    n,
+                ));
                 continue;
             }
-            let relevant = is_ix(n) || n.ancestors().any(|a| is_ix(a) && matches!(a.local(), "resources" | "references"));
+            let relevant = is_ix(n)
+                || n.ancestors()
+                    .any(|a| is_ix(a) && matches!(a.local(), "resources" | "references"));
             if !relevant {
                 continue;
             }
             if let Some((odi, _)) = ids.get(id) {
                 if *odi != di {
-                    diags.push(d(DUPLICATE_ID, format!("id '{}' is not unique in the document set", id), n));
+                    diags.push(d(
+                        DUPLICATE_ID,
+                        format!("id '{}' is not unique in the document set", id),
+                        n,
+                    ));
                 }
                 continue;
             }
@@ -154,10 +180,16 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
 
     // ---- header, references, resources
     if of("header").next().is_none() {
-        diags.push(Diagnostic::error(HEADER_ABSENT, "the document set has no ix:header"));
+        diags.push(Diagnostic::error(
+            HEADER_ABSENT,
+            "the document set has no ix:header",
+        ));
     }
     if of("resources").next().is_none() {
-        diags.push(Diagnostic::error(RESOURCES_ABSENT, "the document set has no ix:resources"));
+        diags.push(Diagnostic::error(
+            RESOURCES_ABSENT,
+            "the document set has no ix:resources",
+        ));
     }
     struct TargetRefs<'a> {
         refs: Vec<Node<'a>>,
@@ -168,7 +200,12 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
     let mut targets: IndexMap<Option<Atom>, TargetRefs<'_>> = IndexMap::new();
     for (_, r) in of("references") {
         let target = ws_attr(r, "target").map(Atom::from);
-        let t = targets.entry(target).or_insert_with(|| TargetRefs { refs: Vec::new(), schema_refs: Vec::new(), linkbase_refs: Vec::new(), lang: None });
+        let t = targets.entry(target).or_insert_with(|| TargetRefs {
+            refs: Vec::new(),
+            schema_refs: Vec::new(),
+            linkbase_refs: Vec::new(),
+            lang: None,
+        });
         for c in r.elements() {
             if let Some(h) = c.attr(ns::XLINK, "href") {
                 let u = Atom::from(resolve_uri(&c.base_uri(), xtrim(h)).as_str());
@@ -199,29 +236,57 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
                     continue;
                 }
                 if ans == ns::XBRLI {
-                    diags.push(d(INVALID_ATTRIBUTE_CONTENT, format!("ix:references must not have the xbrli attribute {}", a.name.local), *r));
+                    diags.push(d(
+                        INVALID_ATTRIBUTE_CONTENT,
+                        format!(
+                            "ix:references must not have the xbrli attribute {}",
+                            a.name.local
+                        ),
+                        *r,
+                    ));
                     continue;
                 }
                 if schema::is_ix_ns(ans) || (ans == ns::XML && &*a.name.local == "base") {
                     continue;
                 }
                 if !seen.insert(a.name.clone()) {
-                    diags.push(d(REPEATED_OTHER_ATTRIBUTES, format!("attribute {} appears on more than one ix:references for target {}", a.name, tname), *r));
+                    diags.push(d(
+                        REPEATED_OTHER_ATTRIBUTES,
+                        format!(
+                            "attribute {} appears on more than one ix:references for target {}",
+                            a.name, tname
+                        ),
+                        *r,
+                    ));
                 }
             }
         }
         if with_id > 1 {
-            diags.push(d(REPEATED_ID_ATTRIBUTE, format!("more than one ix:references for target {} has an id", tname), t.refs[1]));
+            diags.push(d(
+                REPEATED_ID_ATTRIBUTE,
+                format!("more than one ix:references for target {} has an id", tname),
+                t.refs[1],
+            ));
         }
         // namespace bindings in scope must agree
         if t.refs.len() > 1 {
-            let scopes: Vec<Vec<(Atom, Atom)>> = t.refs.iter().map(|r| r.in_scope_namespaces()).collect();
-            let get = |s: &Vec<(Atom, Atom)>, p: &str| s.iter().find(|(q, _)| &**q == p).map(|(_, u)| u.clone());
+            let scopes: Vec<Vec<(Atom, Atom)>> =
+                t.refs.iter().map(|r| r.in_scope_namespaces()).collect();
+            let get = |s: &Vec<(Atom, Atom)>, p: &str| {
+                s.iter().find(|(q, _)| &**q == p).map(|(_, u)| u.clone())
+            };
             'outer: for i in 0..scopes.len() {
                 for j in i + 1..scopes.len() {
                     let (a, b) = (&scopes[i], &scopes[j]);
                     if get(a, "") != get(b, "") {
-                        diags.push(d(REFERENCES_NAMESPACE_CLASH, format!("ix:references for target {} have different default namespaces", tname), t.refs[j]));
+                        diags.push(d(
+                            REFERENCES_NAMESPACE_CLASH,
+                            format!(
+                                "ix:references for target {} have different default namespaces",
+                                tname
+                            ),
+                            t.refs[j],
+                        ));
                         break 'outer;
                     }
                     for (p, u) in a {
@@ -247,7 +312,11 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
             if !is_ix(r) {
                 for x in r.descendant_elements() {
                     if is_ix(x) {
-                        diags.push(d(MISPLACED_IX_ELEMENT, format!("ix:{} must not appear inside {}", x.local(), r.name()), x));
+                        diags.push(d(
+                            MISPLACED_IX_ELEMENT,
+                            format!("ix:{} must not appear inside {}", x.local(), r.name()),
+                            x,
+                        ));
                     }
                 }
             }
@@ -268,8 +337,20 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
                     }
                     Err(e) => diags.push(e),
                 },
-                (ns::LINK, "roleRef") => role_refs.push((Atom::from(r.att("roleURI").unwrap_or("")), Atom::from(resolve_uri(&r.base_uri(), r.attr(ns::XLINK, "href").unwrap_or("")).as_str()))),
-                (ns::LINK, "arcroleRef") => arcrole_refs.push((Atom::from(r.att("arcroleURI").unwrap_or("")), Atom::from(resolve_uri(&r.base_uri(), r.attr(ns::XLINK, "href").unwrap_or("")).as_str()))),
+                (ns::LINK, "roleRef") => role_refs.push((
+                    Atom::from(r.att("roleURI").unwrap_or("")),
+                    Atom::from(
+                        resolve_uri(&r.base_uri(), r.attr(ns::XLINK, "href").unwrap_or(""))
+                            .as_str(),
+                    ),
+                )),
+                (ns::LINK, "arcroleRef") => arcrole_refs.push((
+                    Atom::from(r.att("arcroleURI").unwrap_or("")),
+                    Atom::from(
+                        resolve_uri(&r.base_uri(), r.attr(ns::XLINK, "href").unwrap_or(""))
+                            .as_str(),
+                    ),
+                )),
                 _ => {}
             }
         }
@@ -277,8 +358,15 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
 
     // ---- exclusions
     for (_, x) in of("exclude") {
-        if !x.ancestors().any(|a| is_ix(a) && matches!(a.local(), "continuation" | "footnote" | "nonNumeric")) {
-            diags.push(d(MISPLACED_EXCLUDE, "ix:exclude must be a descendant of ix:nonNumeric, ix:footnote or ix:continuation", x));
+        if !x
+            .ancestors()
+            .any(|a| is_ix(a) && matches!(a.local(), "continuation" | "footnote" | "nonNumeric"))
+        {
+            diags.push(d(
+                MISPLACED_EXCLUDE,
+                "ix:exclude must be a descendant of ix:nonNumeric, ix:footnote or ix:continuation",
+                x,
+            ));
         }
     }
 
@@ -292,25 +380,49 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
     // chains: head element → continuation elements in order
     let mut chains: HashMap<Key, Vec<(usize, Node<'_>)>> = HashMap::new();
     let mut reached: HashMap<Key, usize> = HashMap::new();
-    for (di, head) in ix_elems.iter().copied().filter(|(_, n)| matches!(n.local(), "nonNumeric" | "footnote")) {
-        let Some(mut next) = ws_attr(head, "continuedAt") else { continue };
+    for (di, head) in ix_elems
+        .iter()
+        .copied()
+        .filter(|(_, n)| matches!(n.local(), "nonNumeric" | "footnote"))
+    {
+        let Some(mut next) = ws_attr(head, "continuedAt") else {
+            continue;
+        };
         let mut chain: Vec<(usize, Node<'_>)> = Vec::new();
         let mut members: Vec<Node<'_>> = vec![head];
         loop {
             match continuations.get(next) {
                 None => {
-                    diags.push(d(DANGLING_CONTINUATION, format!("continuedAt '{}' does not identify an ix:continuation", next), head));
+                    diags.push(d(
+                        DANGLING_CONTINUATION,
+                        format!(
+                            "continuedAt '{}' does not identify an ix:continuation",
+                            next
+                        ),
+                        head,
+                    ));
                     break;
                 }
                 Some(&(cdi, c)) => {
                     if members.contains(&c) {
-                        diags.push(d(CONTINUATION_REUSE, format!("continuation chain of {} is cyclic", next), c));
+                        diags.push(d(
+                            CONTINUATION_REUSE,
+                            format!("continuation chain of {} is cyclic", next),
+                            c,
+                        ));
                         break;
                     }
                     let n = reached.entry(key(cdi, c)).or_insert(0);
                     *n += 1;
                     if *n > 1 {
-                        diags.push(d(CONTINUATION_REUSE, format!("ix:continuation '{}' is the continuation of more than one element", next), c));
+                        diags.push(d(
+                            CONTINUATION_REUSE,
+                            format!(
+                                "ix:continuation '{}' is the continuation of more than one element",
+                                next
+                            ),
+                            c,
+                        ));
                     }
                     members.push(c);
                     chain.push((cdi, c));
@@ -334,7 +446,14 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
     }
     for (di, c) in of("continuation") {
         if !reached.contains_key(&key(di, c)) {
-            diags.push(d(UNREFERENCED_CONTINUATION, format!("ix:continuation '{}' is not the continuation of any fact or footnote", ws_attr(c, "id").unwrap_or("")), c));
+            diags.push(d(
+                UNREFERENCED_CONTINUATION,
+                format!(
+                    "ix:continuation '{}' is not the continuation of any fact or footnote",
+                    ws_attr(c, "id").unwrap_or("")
+                ),
+                c,
+            ));
         }
     }
 
@@ -353,18 +472,37 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
         if kind != Kind::Fraction {
             if let Some(a) = nearest_ix_ancestor(n) {
                 if a.local() == "fraction" {
-                    diags.push(d(UNKNOWN_FRACTION_CHILD, format!("ix:{} is not allowed inside ix:fraction", n.local()), n));
+                    diags.push(d(
+                        UNKNOWN_FRACTION_CHILD,
+                        format!("ix:{} is not allowed inside ix:fraction", n.local()),
+                        n,
+                    ));
                     continue;
                 }
             }
         }
         let name = n.att("name").and_then(|v| n.resolve_qname(v, true));
         if n.att("name").is_some() && name.is_none() {
-            diags.push(d(schema::CVC_DATATYPE, format!("name '{}' is not a resolvable QName", n.att("name").unwrap_or("")), n));
+            diags.push(d(
+                schema::CVC_DATATYPE,
+                format!(
+                    "name '{}' is not a resolvable QName",
+                    n.att("name").unwrap_or("")
+                ),
+                n,
+            ));
         }
         for a in n.attributes() {
             if a.name.ns.as_ref() == ns::XBRLI {
-                diags.push(d(INVALID_ATTRIBUTE_CONTENT, format!("ix:{} must not have the xbrli attribute {}", n.local(), a.name.local), n));
+                diags.push(d(
+                    INVALID_ATTRIBUTE_CONTENT,
+                    format!(
+                        "ix:{} must not have the xbrli attribute {}",
+                        n.local(),
+                        a.name.local
+                    ),
+                    n,
+                ));
             }
         }
         let rec = build_fact(di, n, kind, name, &chains, &html_bases[di], &mut diags);
@@ -377,14 +515,25 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
         if f.kind != Kind::Tuple {
             if let Some(c) = ws_attr(f.node, "contextRef") {
                 if !contexts.contains_key(c) {
-                    diags.push(d(UNKNOWN_CONTEXT, format!("contextRef '{}' does not identify a context in ix:resources", c), f.node));
+                    diags.push(d(
+                        UNKNOWN_CONTEXT,
+                        format!(
+                            "contextRef '{}' does not identify a context in ix:resources",
+                            c
+                        ),
+                        f.node,
+                    ));
                 }
             }
         }
         if matches!(f.kind, Kind::NonFraction | Kind::Fraction) {
             if let Some(u) = ws_attr(f.node, "unitRef") {
                 if !units.contains_key(u) {
-                    diags.push(d(UNKNOWN_UNIT, format!("unitRef '{}' does not identify a unit in ix:resources", u), f.node));
+                    diags.push(d(
+                        UNKNOWN_UNIT,
+                        format!("unitRef '{}' does not identify a unit in ix:resources", u),
+                        f.node,
+                    ));
                 }
             }
         }
@@ -402,7 +551,13 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
     }
     for t in &used_targets {
         if !targets.contains_key(t) {
-            diags.push(Diagnostic::error(REFERENCES_ABSENT, format!("no ix:references for target {}", t.as_deref().unwrap_or("(default)"))));
+            diags.push(Diagnostic::error(
+                REFERENCES_ABSENT,
+                format!(
+                    "no ix:references for target {}",
+                    t.as_deref().unwrap_or("(default)")
+                ),
+            ));
         }
     }
 
@@ -412,7 +567,11 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
         if f.kind == Kind::Tuple {
             if let Some(t) = ws_attr(f.node, "tupleID") {
                 if tuple_ids.contains_key(t) {
-                    diags.push(d(DUPLICATE_TUPLE_ID, format!("tupleID '{}' is not unique in the document set", t), f.node));
+                    diags.push(d(
+                        DUPLICATE_TUPLE_ID,
+                        format!("tupleID '{}' is not unique in the document set", t),
+                        f.node,
+                    ));
                 } else {
                     tuple_ids.insert(t, i);
                 }
@@ -425,21 +584,41 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
             Some(r) => match tuple_ids.get(r) {
                 Some(&p) => Some(p),
                 None => {
-                    diags.push(d(UNKNOWN_TUPLE, format!("tupleRef '{}' does not identify an ix:tuple", r), n));
+                    diags.push(d(
+                        UNKNOWN_TUPLE,
+                        format!("tupleRef '{}' does not identify an ix:tuple", r),
+                        n,
+                    ));
                     None
                 }
             },
-            None => nearest_ix_ancestor(n).filter(|a| a.local() == "tuple").and_then(|a| fact_index.get(&key(facts[i].di, a)).copied()),
+            None => nearest_ix_ancestor(n)
+                .filter(|a| a.local() == "tuple")
+                .and_then(|a| fact_index.get(&key(facts[i].di, a)).copied()),
         };
         let order_attr = ws_attr(n, "order");
-        let order = order_attr.and_then(|o| if schema::is_decimal_lexical(o) { Decimal::parse(o) } else { None });
+        let order = order_attr.and_then(|o| {
+            if schema::is_decimal_lexical(o) {
+                Decimal::parse(o)
+            } else {
+                None
+            }
+        });
         match parent {
             Some(p) => {
                 if order_attr.is_none() {
-                    diags.push(d(ORDER_ABSENT, "a tuple member must have an order attribute", n));
+                    diags.push(d(
+                        ORDER_ABSENT,
+                        "a tuple member must have an order attribute",
+                        n,
+                    ));
                 }
                 if facts[p].target != facts[i].target {
-                    diags.push(d(INCONSISTENT_TARGETS, "a tuple member must have the same target as its tuple", n));
+                    diags.push(d(
+                        INCONSISTENT_TARGETS,
+                        "a tuple member must have the same target as its tuple",
+                        n,
+                    ));
                 }
                 facts[i].parent = Some(p);
                 facts[i].order = order;
@@ -447,7 +626,11 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
             }
             None => {
                 if order_attr.is_some() && ws_attr(n, "tupleRef").is_none() {
-                    diags.push(d(ORDER_ON_NON_TUPLE_CHILD, "order is only allowed on tuple members", n));
+                    diags.push(d(
+                        ORDER_ON_NON_TUPLE_CHILD,
+                        "order is only allowed on tuple members",
+                        n,
+                    ));
                 }
             }
         }
@@ -488,26 +671,39 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
         }
         let kids = facts[t].children.clone();
         if facts[t].nil && !kids.is_empty() {
-            diags.push(d(NIL_TUPLE_WITH_CHILD, "a nil tuple must not have members", facts[t].node));
+            diags.push(d(
+                NIL_TUPLE_WITH_CHILD,
+                "a nil tuple must not have members",
+                facts[t].node,
+            ));
         }
         if !facts[t].nil && kids.is_empty() {
-            diags.push(d(TUPLE_NON_EMPTY_VALIDATION, "a tuple must have at least one member", facts[t].node));
+            diags.push(d(
+                TUPLE_NON_EMPTY_VALIDATION,
+                "a tuple must have at least one member",
+                facts[t].node,
+            ));
         }
         // nearest ix descendants that are fraction terms are not tuple content
-        check_tuple_descendants(facts[t].node, facts[t].node, &mut diags);
+        check_tuple_descendants(facts[t].node, &mut diags);
         // order duplicates
         let mut sorted = kids.clone();
         sorted.sort_by(|a, b| facts[*a].order.cmp(&facts[*b].order));
         for w in 0..sorted.len() {
             for v in 0..w {
                 let (a, b) = (sorted[v], sorted[w]);
-                if facts[a].order.is_none() || facts[a].order != facts[b].order || facts[a].dropped {
+                if facts[a].order.is_none() || facts[a].order != facts[b].order || facts[a].dropped
+                {
                     continue;
                 }
                 if same_member(&facts[a], &facts[b]) {
                     facts[b].dropped = true;
                 } else {
-                    diags.push(d(ORDER_DUPLICATE, "two members of a tuple have the same order but differ", facts[b].node));
+                    diags.push(d(
+                        ORDER_DUPLICATE,
+                        "two members of a tuple have the same order but differ",
+                        facts[b].node,
+                    ));
                     facts[b].dropped = true;
                 }
             }
@@ -521,9 +717,17 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
     let mut footnote_by_id: HashMap<String, usize> = HashMap::new();
     for (di, f) in of("footnote") {
         let ix10 = f.ns() == ns::IX10;
-        let fid = if ix10 { ws_attr(f, "footnoteID").or_else(|| ws_attr(f, "id")) } else { ws_attr(f, "id") };
+        let fid = if ix10 {
+            ws_attr(f, "footnoteID").or_else(|| ws_attr(f, "id"))
+        } else {
+            ws_attr(f, "id")
+        };
         if f.lang().is_none() {
-            diags.push(d(FOOTNOTE_WITHOUT_XML_LANG, "no xml:lang is in scope for ix:footnote", f));
+            diags.push(d(
+                FOOTNOTE_WITHOUT_XML_LANG,
+                "no xml:lang is in scope for ix:footnote",
+                f,
+            ));
         }
         let mut content = String::new();
         escaped_content(f, &mut content, &html_bases[di]);
@@ -534,17 +738,28 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
         }
         let fn_ = Footnote {
             id: fid.map(Atom::from),
-            role: Some(Atom::from(ws_attr(f, "footnoteRole").unwrap_or(crossfoot_core::role::FOOTNOTE))),
+            role: Some(Atom::from(
+                ws_attr(f, "footnoteRole").unwrap_or(crossfoot_core::role::FOOTNOTE),
+            )),
             lang: f.lang().map(Atom::from),
             content,
-            node: Some(Frag { doc: di as u32, node: f.id }),
+            node: Some(Frag {
+                doc: di as u32,
+                node: f.id,
+            }),
         };
         if let Some(id) = fid {
-            footnote_by_id.entry(id.to_string()).or_insert(footnotes.len());
+            footnote_by_id
+                .entry(id.to_string())
+                .or_insert(footnotes.len());
         }
         footnotes.push((di, f, fn_));
     }
-    let fact_by_id: HashMap<&str, usize> = facts.iter().enumerate().filter_map(|(i, f)| ws_attr(f.node, "id").map(|id| (id, i))).collect();
+    let fact_by_id: HashMap<&str, usize> = facts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, f)| ws_attr(f.node, "id").map(|id| (id, i)))
+        .collect();
     // (from fact, to, arcrole, link role, order)
     struct Rel {
         from: usize,
@@ -561,18 +776,27 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
     for (_, r) in of("relationship") {
         let from_refs: Vec<&str> = r.att("fromRefs").unwrap_or("").split_whitespace().collect();
         let to_refs: Vec<&str> = r.att("toRefs").unwrap_or("").split_whitespace().collect();
-        let arcrole = Atom::from(ws_attr(r, "arcrole").unwrap_or(crossfoot_core::arcrole::FACT_FOOTNOTE));
+        let arcrole =
+            Atom::from(ws_attr(r, "arcrole").unwrap_or(crossfoot_core::arcrole::FACT_FOOTNOTE));
         let link_role = Atom::from(ws_attr(r, "linkRole").unwrap_or(crossfoot_core::role::LINK));
         for t in &from_refs {
             if to_refs.contains(t) {
-                diags.push(d(RELATIONSHIP_CROSS_DUPLICATION, format!("'{}' appears in both fromRefs and toRefs", t), r));
+                diags.push(d(
+                    RELATIONSHIP_CROSS_DUPLICATION,
+                    format!("'{}' appears in both fromRefs and toRefs", t),
+                    r,
+                ));
             }
         }
         let mut froms = Vec::new();
         for t in &from_refs {
             match fact_by_id.get(t) {
                 Some(&i) => froms.push(i),
-                None => diags.push(d(DANGLING_RELATIONSHIP_FROM_REF, format!("fromRefs '{}' does not identify a fact", t), r)),
+                None => diags.push(d(
+                    DANGLING_RELATIONSHIP_FROM_REF,
+                    format!("fromRefs '{}' does not identify a fact", t),
+                    r,
+                )),
             }
         }
         let mut tos = Vec::new();
@@ -582,17 +806,30 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
             } else if let Some(&i) = fact_by_id.get(t) {
                 tos.push(RelTo::Fact(i));
             } else {
-                diags.push(d(DANGLING_RELATIONSHIP_TO_REF, format!("toRefs '{}' does not identify a footnote or fact", t), r));
+                diags.push(d(
+                    DANGLING_RELATIONSHIP_TO_REF,
+                    format!("toRefs '{}' does not identify a footnote or fact", t),
+                    r,
+                ));
             }
         }
         let has_fn = tos.iter().any(|t| matches!(t, RelTo::Footnote(_)));
         let has_fact = tos.iter().any(|t| matches!(t, RelTo::Fact(_)));
         if has_fn && has_fact {
-            diags.push(d(RELATIONSHIP_MIXED_TO_REFS, "toRefs mixes footnotes and facts", r));
+            diags.push(d(
+                RELATIONSHIP_MIXED_TO_REFS,
+                "toRefs mixes footnotes and facts",
+                r,
+            ));
         }
         for &f in &froms {
             for &t in &tos {
-                rels.push(Rel { from: f, to: t, arcrole: arcrole.clone(), link_role: link_role.clone() });
+                rels.push(Rel {
+                    from: f,
+                    to: t,
+                    arcrole: arcrole.clone(),
+                    link_role: link_role.clone(),
+                });
             }
         }
     }
@@ -606,11 +843,26 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
                 match footnote_by_id.get(t) {
                     Some(&fi) => {
                         let fnode = footnotes[fi].1;
-                        let arcrole = Atom::from(ws_attr(fnode, "arcrole").unwrap_or(crossfoot_core::arcrole::FACT_FOOTNOTE));
-                        let link_role = Atom::from(ws_attr(fnode, "footnoteLinkRole").unwrap_or(crossfoot_core::role::LINK));
-                        rels.push(Rel { from: i, to: RelTo::Footnote(fi), arcrole, link_role });
+                        let arcrole = Atom::from(
+                            ws_attr(fnode, "arcrole")
+                                .unwrap_or(crossfoot_core::arcrole::FACT_FOOTNOTE),
+                        );
+                        let link_role = Atom::from(
+                            ws_attr(fnode, "footnoteLinkRole")
+                                .unwrap_or(crossfoot_core::role::LINK),
+                        );
+                        rels.push(Rel {
+                            from: i,
+                            to: RelTo::Footnote(fi),
+                            arcrole,
+                            link_role,
+                        });
                     }
-                    None => diags.push(d(DANGLING_RELATIONSHIP_TO_REF, format!("footnoteRefs '{}' does not identify a footnote", t), f.node)),
+                    None => diags.push(d(
+                        DANGLING_RELATIONSHIP_TO_REF,
+                        format!("footnoteRefs '{}' does not identify a footnote", t),
+                        f.node,
+                    )),
                 }
             }
         }
@@ -625,7 +877,13 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
     }
     let mut instances = Vec::new();
     for target in &target_list {
-        let mut inst = Instance::new(&uris[0], InstanceSource::Inline { documents: uris.clone(), target: target.clone() });
+        let mut inst = Instance::new(
+            &uris[0],
+            InstanceSource::Inline {
+                documents: uris.clone(),
+                target: target.clone(),
+            },
+        );
         inst.docs = docs.clone();
         if let Some(t) = targets.get(target) {
             inst.schema_refs = t.schema_refs.clone();
@@ -640,7 +898,9 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
         let copied: HashSet<usize> = rels
             .iter()
             .filter_map(|r| match r.to {
-                RelTo::Fact(x) if &facts[r.from].target == target && &facts[x].target != target => Some(x),
+                RelTo::Fact(x) if &facts[r.from].target == target && &facts[x].target != target => {
+                    Some(x)
+                }
                 _ => None,
             })
             .collect();
@@ -652,13 +912,18 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
             let Some(name) = &f.name else { continue };
             let id = FactId(inst.facts.len() as u32);
             map.insert(i, id);
-            inst.facts.push(to_fact(f, name.clone(), &facts, root_lang.clone()));
+            inst.facts
+                .push(to_fact(f, name.clone(), &facts, root_lang.clone()));
         }
         for (i, f) in facts.iter().enumerate() {
             let Some(&id) = map.get(&i) else { continue };
             let parent = f.parent.and_then(|p| map.get(&p).copied());
             inst.facts[id.0 as usize].parent = parent;
-            inst.facts[id.0 as usize].children = f.children.iter().filter_map(|c| map.get(c).copied()).collect();
+            inst.facts[id.0 as usize].children = f
+                .children
+                .iter()
+                .filter_map(|c| map.get(c).copied())
+                .collect();
             if parent.is_none() {
                 inst.top_level.push(id);
             }
@@ -666,7 +931,9 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
         // footnotes and relationships whose source fact is in this target
         let mut fn_map: HashMap<usize, usize> = HashMap::new();
         for r in &rels {
-            let Some(&from) = map.get(&r.from) else { continue };
+            let Some(&from) = map.get(&r.from) else {
+                continue;
+            };
             let to = match r.to {
                 RelTo::Footnote(fi) => {
                     let idx = *fn_map.entry(fi).or_insert_with(|| {
@@ -680,21 +947,30 @@ pub(crate) fn load(docs: Vec<Arc<Document>>) -> InlineSet {
                     None => continue,
                 },
             };
-            inst.footnote_rels.push(FootnoteRel { arcrole: r.arcrole.clone(), link_role: r.link_role.clone(), from, to });
+            inst.footnote_rels.push(FootnoteRel {
+                arcrole: r.arcrole.clone(),
+                link_role: r.link_role.clone(),
+                from,
+                to,
+            });
         }
         instances.push(inst);
     }
     InlineSet { instances, diags }
 }
 
-fn check_tuple_descendants(tuple: Node<'_>, n: Node<'_>, diags: &mut Vec<Diagnostic>) {
+fn check_tuple_descendants(n: Node<'_>, diags: &mut Vec<Diagnostic>) {
     for c in n.elements() {
         if is_ix(c) {
             if matches!(c.local(), "numerator" | "denominator") {
-                diags.push(d(INVALID_TUPLE_CHILD, format!("ix:{} is not allowed as tuple content", c.local()), c));
+                diags.push(d(
+                    INVALID_TUPLE_CHILD,
+                    format!("ix:{} is not allowed as tuple content", c.local()),
+                    c,
+                ));
             }
         } else {
-            check_tuple_descendants(tuple, c, diags);
+            check_tuple_descendants(c, diags);
         }
     }
 }
@@ -713,7 +989,12 @@ fn same_member(a: &FactRec<'_>, b: &FactRec<'_>) -> bool {
         return false;
     }
     let attrs = |n: Node<'_>| {
-        let mut v: Vec<(QName, String)> = n.attributes().iter().filter(|a| !(a.name.ns.is_empty() && &*a.name.local == "order")).map(|a| (a.name.clone(), collapse(&a.value))).collect();
+        let mut v: Vec<(QName, String)> = n
+            .attributes()
+            .iter()
+            .filter(|a| !(a.name.ns.is_empty() && &*a.name.local == "order"))
+            .map(|a| (a.name.clone(), collapse(&a.value)))
+            .collect();
         v.sort_by(|x, y| x.0.cmp(&y.0));
         v
     };
@@ -741,24 +1022,54 @@ fn to_fact(f: &FactRec<'_>, concept: QName, all: &[FactRec<'_>], root_lang: Opti
     Fact {
         id: n.att("id").map(|s| Atom::from(xtrim(s))),
         concept,
-        kind: if item { FactKind::Item } else { FactKind::Tuple },
-        context: if item { ws_attr(n, "contextRef").map(Atom::from) } else { None },
-        unit: if matches!(f.kind, Kind::NonFraction | Kind::Fraction) { ws_attr(n, "unitRef").map(Atom::from) } else { None },
+        kind: if item {
+            FactKind::Item
+        } else {
+            FactKind::Tuple
+        },
+        context: if item {
+            ws_attr(n, "contextRef").map(Atom::from)
+        } else {
+            None
+        },
+        unit: if matches!(f.kind, Kind::NonFraction | Kind::Fraction) {
+            ws_attr(n, "unitRef").map(Atom::from)
+        } else {
+            None
+        },
         value: if f.nil { None } else { f.value.clone() },
         is_nil: f.nil,
-        decimals: if f.kind == Kind::NonFraction { dec(ws_attr(n, "decimals")) } else { None },
-        precision: if f.kind == Kind::NonFraction { dec(ws_attr(n, "precision")) } else { None },
-        lang: if f.kind == Kind::NonNumeric { lang } else { None },
+        decimals: if f.kind == Kind::NonFraction {
+            dec(ws_attr(n, "decimals"))
+        } else {
+            None
+        },
+        precision: if f.kind == Kind::NonFraction {
+            dec(ws_attr(n, "precision"))
+        } else {
+            None
+        },
+        lang: if f.kind == Kind::NonNumeric {
+            lang
+        } else {
+            None
+        },
         parent: None,
         children: Vec::new(),
-        node: Some(Frag { doc: f.di as u32, node: n.id }),
+        node: Some(Frag {
+            doc: f.di as u32,
+            node: n.id,
+        }),
         inline: Some(InlineInfo {
             format: f.format.clone(),
             scale: f.scale,
             sign_negative: f.sign_negative,
             display: f.display.clone(),
             target: f.target.clone(),
-            element: Some(Frag { doc: f.di as u32, node: n.id }),
+            element: Some(Frag {
+                doc: f.di as u32,
+                node: n.id,
+            }),
             continued: f.continued,
         }),
         fraction: if f.nil { None } else { f.fraction.clone() },
@@ -766,24 +1077,52 @@ fn to_fact(f: &FactRec<'_>, concept: QName, all: &[FactRec<'_>], root_lang: Opti
 }
 
 /// Result of transforming a numeric term (nonFraction, numerator, denominator).
-fn numeric_term(n: Node<'_>, raw: &str, format: &Option<QName>, scale: Option<i32>, negative: bool, diags: &mut Vec<Diagnostic>) -> (Option<String>, bool) {
+fn numeric_term(
+    n: Node<'_>,
+    raw: &str,
+    format: &Option<QName>,
+    scale: Option<i32>,
+    negative: bool,
+    diags: &mut Vec<Diagnostic>,
+) -> (Option<String>, bool) {
     let v = match format {
         Some(f) => match transform::apply(f, &collapse(raw)) {
             Ok(v) => v,
             Err(TransformError::UnknownFormat) => {
-                diags.push(d(FORMAT_UNDEFINED, format!("transformation format {} is not defined", f), n));
+                diags.push(d(
+                    FORMAT_UNDEFINED,
+                    format!("transformation format {} is not defined", f),
+                    n,
+                ));
                 return (None, true);
             }
             Err(TransformError::Invalid) => {
-                diags.push(d(INVALID_DATA_TYPE, format!("'{}' is not valid for the transformation format {}", collapse(raw), f), n));
+                diags.push(d(
+                    INVALID_DATA_TYPE,
+                    format!(
+                        "'{}' is not valid for the transformation format {}",
+                        collapse(raw),
+                        f
+                    ),
+                    n,
+                ));
                 return (None, true);
             }
         },
         None => {
             let t = xtrim(raw);
-            let ok = !t.starts_with('-') && (schema::is_decimal_lexical(t) || (t.parse::<f64>().is_ok() && t.chars().any(|c| c.is_ascii_digit())));
+            let ok = !t.starts_with('-')
+                && (schema::is_decimal_lexical(t)
+                    || (t.parse::<f64>().is_ok() && t.chars().any(|c| c.is_ascii_digit())));
             if !ok {
-                diags.push(d(FORMAT_ABSENT_NEGATIVE_NUMBER, format!("'{}' is not a non-negative number and no format is given", t), n));
+                diags.push(d(
+                    FORMAT_ABSENT_NEGATIVE_NUMBER,
+                    format!(
+                        "'{}' is not a non-negative number and no format is given",
+                        t
+                    ),
+                    n,
+                ));
                 return (None, true);
             }
             t.to_string()
@@ -815,7 +1154,15 @@ fn parse_scale(n: Node<'_>) -> Option<i32> {
     ws_attr(n, "scale").and_then(|s| s.strip_prefix('+').unwrap_or(s).parse::<i32>().ok())
 }
 
-fn build_fact<'a>(di: usize, n: Node<'a>, kind: Kind, name: Option<QName>, chains: &HashMap<Key, Vec<(usize, Node<'a>)>>, ectx: &EscapeCtx, diags: &mut Vec<Diagnostic>) -> FactRec<'a> {
+fn build_fact<'a>(
+    di: usize,
+    n: Node<'a>,
+    kind: Kind,
+    name: Option<QName>,
+    chains: &HashMap<Key, Vec<(usize, Node<'a>)>>,
+    ectx: &EscapeCtx,
+    diags: &mut Vec<Diagnostic>,
+) -> FactRec<'a> {
     let nil = is_nil(n);
     let format = n.att("format").and_then(|f| schema::resolve_format(n, f));
     let scale = parse_scale(n);
@@ -846,24 +1193,56 @@ fn build_fact<'a>(di: usize, n: Node<'a>, kind: Kind, name: Option<QName>, chain
             let has_precision = n.att("precision").is_some();
             if nil {
                 if has_decimals || has_precision {
-                    diags.push(d(PRECISION_AND_DECIMALS_PRESENT, "a nil ix:nonFraction must not have decimals or precision", n));
+                    diags.push(d(
+                        PRECISION_AND_DECIMALS_PRESENT,
+                        "a nil ix:nonFraction must not have decimals or precision",
+                        n,
+                    ));
                 }
             } else if has_decimals && has_precision {
-                diags.push(d(PRECISION_AND_DECIMALS_PRESENT, "ix:nonFraction has both decimals and precision", n));
+                diags.push(d(
+                    PRECISION_AND_DECIMALS_PRESENT,
+                    "ix:nonFraction has both decimals and precision",
+                    n,
+                ));
             } else if !has_decimals && !has_precision {
-                diags.push(d(PRECISION_AND_DECIMALS_ABSENT, "ix:nonFraction has neither decimals nor precision", n));
+                diags.push(d(
+                    PRECISION_AND_DECIMALS_ABSENT,
+                    "ix:nonFraction has neither decimals nor precision",
+                    n,
+                ));
             }
             // nested nonFraction
             let child = n.elements().find(|c| is_ix_named(*c, "nonFraction"));
             if let Some(c) = child {
                 if n.children().any(|x| x.is_text()) {
-                    diags.push(d(NON_FRACTION_CHILD_ELEMENT_MIXED, "ix:nonFraction must not have both text and a nested ix:nonFraction", n));
+                    diags.push(d(
+                        NON_FRACTION_CHILD_ELEMENT_MIXED,
+                        "ix:nonFraction must not have both text and a nested ix:nonFraction",
+                        n,
+                    ));
                 }
                 if is_nil(c) != nil {
-                    diags.push(d(NON_FRACTION_NESTED_NIL_MISMATCH, "nested ix:nonFraction elements must agree on xsi:nil", c));
+                    diags.push(d(
+                        NON_FRACTION_NESTED_NIL_MISMATCH,
+                        "nested ix:nonFraction elements must agree on xsi:nil",
+                        c,
+                    ));
                 } else {
-                    let fmt = |e: Node<'_>| e.att("format").map(|f| schema::resolve_format(e, f).map(|q| q.clark()).unwrap_or_else(|| xtrim(f).to_string()));
-                    let scl = |e: Node<'_>| e.att("scale").map(|s| parse_scale(e).map(|v| v.to_string()).unwrap_or_else(|| xtrim(s).to_string()));
+                    let fmt = |e: Node<'_>| {
+                        e.att("format").map(|f| {
+                            schema::resolve_format(e, f)
+                                .map(|q| q.clark())
+                                .unwrap_or_else(|| xtrim(f).to_string())
+                        })
+                    };
+                    let scl = |e: Node<'_>| {
+                        e.att("scale").map(|s| {
+                            parse_scale(e)
+                                .map(|v| v.to_string())
+                                .unwrap_or_else(|| xtrim(s).to_string())
+                        })
+                    };
                     for a in ["format", "scale", "sign", "unitRef"] {
                         let same = match a {
                             "format" => fmt(n) == fmt(c),
@@ -871,15 +1250,26 @@ fn build_fact<'a>(di: usize, n: Node<'a>, kind: Kind, name: Option<QName>, chain
                             _ => n.att(a).map(xtrim) == c.att(a).map(xtrim),
                         };
                         if !same {
-                            diags.push(d(NON_FRACTION_NESTED_ATTRIBUTE_MISMATCH, format!("nested ix:nonFraction elements must have the same {}", a), c));
+                            diags.push(d(
+                                NON_FRACTION_NESTED_ATTRIBUTE_MISMATCH,
+                                format!("nested ix:nonFraction elements must have the same {}", a),
+                                c,
+                            ));
                             break;
                         }
                     }
                 }
             }
             if nil {
-                if n.first_child().is_some() && n.children().any(|c| c.is_element() || !c.text().unwrap_or("").trim().is_empty()) {
-                    diags.push(d(schema::CVC_ELT_1, "a nil ix:nonFraction must be empty", n));
+                if n.first_child().is_some()
+                    && n.children()
+                        .any(|c| c.is_element() || !c.text().unwrap_or("").trim().is_empty())
+                {
+                    diags.push(d(
+                        schema::CVC_ELT_1,
+                        "a nil ix:nonFraction must be empty",
+                        n,
+                    ));
                 }
                 if let Some(f) = &format {
                     let _ = numeric_term(n, "", &Some(f.clone()), None, false, diags);
@@ -889,8 +1279,14 @@ fn build_fact<'a>(di: usize, n: Node<'a>, kind: Kind, name: Option<QName>, chain
             let mut raw = String::new();
             inner_text(n, &mut raw, Exclude::Html);
             rec.display = raw.clone();
-            if n.first_child().is_none() || (format.is_none() && xtrim(&raw).is_empty() && child.is_none()) {
-                diags.push(d(NON_FRACTION_INCOMPLETE_CONTENT, "ix:nonFraction must have content or be nil", n));
+            if n.first_child().is_none()
+                || (format.is_none() && xtrim(&raw).is_empty() && child.is_none())
+            {
+                diags.push(d(
+                    NON_FRACTION_INCOMPLETE_CONTENT,
+                    "ix:nonFraction must have content or be nil",
+                    n,
+                ));
                 rec.invalid = true;
                 rec.value = Some(String::new());
                 return rec;
@@ -927,12 +1323,23 @@ fn build_fact<'a>(di: usize, n: Node<'a>, kind: Kind, name: Option<QName>, chain
                     match transform::apply(f, &input) {
                         Ok(v) => v,
                         Err(TransformError::UnknownFormat) => {
-                            diags.push(d(FORMAT_UNDEFINED, format!("transformation format {} is not defined", f), n));
+                            diags.push(d(
+                                FORMAT_UNDEFINED,
+                                format!("transformation format {} is not defined", f),
+                                n,
+                            ));
                             rec.invalid = true;
                             text
                         }
                         Err(TransformError::Invalid) => {
-                            diags.push(d(INVALID_DATA_TYPE, format!("'{}' is not valid for the transformation format {}", input, f), n));
+                            diags.push(d(
+                                INVALID_DATA_TYPE,
+                                format!(
+                                    "'{}' is not valid for the transformation format {}",
+                                    input, f
+                                ),
+                                n,
+                            ));
                             rec.invalid = true;
                             text
                         }
@@ -952,11 +1359,22 @@ fn build_fact<'a>(di: usize, n: Node<'a>, kind: Kind, name: Option<QName>, chain
             collect_fraction_terms(n, &mut nums, &mut dens, &mut nested);
             for c in &nested {
                 if is_nil(*c) != nil {
-                    diags.push(d(FRACTION_NESTED_NIL_MISMATCH, "nested ix:fraction elements must agree on xsi:nil", *c));
+                    diags.push(d(
+                        FRACTION_NESTED_NIL_MISMATCH,
+                        "nested ix:fraction elements must agree on xsi:nil",
+                        *c,
+                    ));
                 }
                 let attrs = |e: Node<'_>| {
-                    let mut v: Vec<(QName, String)> =
-                        e.attributes().iter().filter(|a| !a.name.ns.is_empty() && a.name.ns.as_ref() != ns::XSI || (a.name.ns.is_empty() && &*a.name.local == "unitRef")).map(|a| (a.name.clone(), xtrim(&a.value).to_string())).collect();
+                    let mut v: Vec<(QName, String)> = e
+                        .attributes()
+                        .iter()
+                        .filter(|a| {
+                            !a.name.ns.is_empty() && a.name.ns.as_ref() != ns::XSI
+                                || (a.name.ns.is_empty() && &*a.name.local == "unitRef")
+                        })
+                        .map(|a| (a.name.clone(), xtrim(&a.value).to_string()))
+                        .collect();
                     v.sort_by(|x, y| x.0.cmp(&y.0));
                     v
                 };
@@ -966,26 +1384,50 @@ fn build_fact<'a>(di: usize, n: Node<'a>, kind: Kind, name: Option<QName>, chain
             }
             if nil {
                 if !nums.is_empty() || !dens.is_empty() {
-                    diags.push(d(INCOMPLETE_FRACTION, "a nil ix:fraction must not have a numerator or denominator", n));
+                    diags.push(d(
+                        INCOMPLETE_FRACTION,
+                        "a nil ix:fraction must not have a numerator or denominator",
+                        n,
+                    ));
                 }
                 return rec;
             }
             for (terms, what) in [(&nums, "numerator"), (&dens, "denominator")] {
                 if terms.is_empty() {
-                    diags.push(d(INCOMPLETE_FRACTION, format!("ix:fraction has no ix:{}", what), n));
+                    diags.push(d(
+                        INCOMPLETE_FRACTION,
+                        format!("ix:fraction has no ix:{}", what),
+                        n,
+                    ));
                 } else if terms.len() > 1 {
-                    diags.push(d(MULTIPLE_NUMERATOR_DENOMINATOR, format!("ix:fraction has more than one ix:{}", what), n));
+                    diags.push(d(
+                        MULTIPLE_NUMERATOR_DENOMINATOR,
+                        format!("ix:fraction has more than one ix:{}", what),
+                        n,
+                    ));
                 }
             }
             if nums.len() == 1 && dens.len() == 1 {
                 let term = |t: Node<'_>, diags: &mut Vec<Diagnostic>| -> Option<String> {
                     let f = t.att("format").and_then(|f| schema::resolve_format(t, f));
                     let raw = t.string_value();
-                    numeric_term(t, &raw, &f, parse_scale(t), t.att("sign") == Some("-"), diags).0
+                    numeric_term(
+                        t,
+                        &raw,
+                        &f,
+                        parse_scale(t),
+                        t.att("sign") == Some("-"),
+                        diags,
+                    )
+                    .0
                 };
                 let a = term(nums[0], diags);
                 let b = term(dens[0], diags);
-                rec.display = format!("{}/{}", nums[0].string_value().trim(), dens[0].string_value().trim());
+                rec.display = format!(
+                    "{}/{}",
+                    nums[0].string_value().trim(),
+                    dens[0].string_value().trim()
+                );
                 match (a, b) {
                     (Some(a), Some(b)) => {
                         rec.value = Some(format!("{}/{}", a, b));
@@ -1005,7 +1447,12 @@ fn build_fact<'a>(di: usize, n: Node<'a>, kind: Kind, name: Option<QName>, chain
     rec
 }
 
-fn collect_fraction_terms<'a>(n: Node<'a>, nums: &mut Vec<Node<'a>>, dens: &mut Vec<Node<'a>>, nested: &mut Vec<Node<'a>>) {
+fn collect_fraction_terms<'a>(
+    n: Node<'a>,
+    nums: &mut Vec<Node<'a>>,
+    dens: &mut Vec<Node<'a>>,
+    nested: &mut Vec<Node<'a>>,
+) {
     for c in n.elements() {
         if is_ix(c) {
             match c.local() {
