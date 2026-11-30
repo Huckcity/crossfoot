@@ -53,7 +53,37 @@ pub fn validate(dts: &Dts, inst: &Instance) -> Vec<Diagnostic> {
     check_facts(dts, inst, is_xml, &mut out);
     check_essence_alias(dts, inst, &mut out);
     check_requires_element(dts, inst, &mut out);
+    check_explicit_member_values(inst, &mut out);
     out
+}
+
+/// `xbrldi:explicitMember` content and `@dimension` are xs:QName: an empty or unresolvable
+/// value is a schema value error (checked for every context, used or not, as Arelle does).
+fn check_explicit_member_values(inst: &Instance, out: &mut Vec<Diagnostic>) {
+    let mut seen = std::collections::HashSet::new();
+    for ctx in inst.contexts.values() {
+        for fr in [ctx.segment, ctx.scenario].into_iter().flatten() {
+            if !seen.insert((fr.doc, fr.node)) {
+                continue;
+            }
+            let el = inst.node(fr);
+            for m in el.elements() {
+                if !m.is(ns::XBRLDI, "explicitMember") {
+                    continue;
+                }
+                let v = m.string_value();
+                if m.resolve_qname(v.trim(), true).is_none() {
+                    out.push(
+                        Diagnostic::error(
+                            "xmlSchema:valueError",
+                            format!("xbrldi:explicitMember value '{}' is not a valid QName (context {})", v.trim(), ctx.id),
+                        )
+                        .at(m),
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn check_root(dts: &Dts, root: Node<'_>, out: &mut Vec<Diagnostic>) {
