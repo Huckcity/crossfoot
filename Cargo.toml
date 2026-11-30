@@ -9,20 +9,20 @@ license = "AGPL-3.0-only"
 repository = "https://github.com/Huckcity/crossfoot"
 
 [workspace.dependencies]
-crossfoot-core = { path = "crates/core" }
-crossfoot-xml = { path = "crates/xml" }
-crossfoot-xsd = { path = "crates/xsd" }
-crossfoot-dts = { path = "crates/dts" }
-crossfoot-instance = { path = "crates/instance" }
-crossfoot-dimensions = { path = "crates/dimensions" }
-crossfoot-inline = { path = "crates/inline" }
-crossfoot-calc = { path = "crates/calc" }
-crossfoot-xpath = { path = "crates/xpath" }
-crossfoot-formula = { path = "crates/formula" }
-crossfoot-table = { path = "crates/table" }
-crossfoot-oim = { path = "crates/oim" }
-crossfoot-render = { path = "crates/render" }
-crossfoot = { path = "crates/engine" }
+crossfoot-core = { path = "crates/core", version = "0.1.0" }
+crossfoot-xml = { path = "crates/xml", version = "0.1.0" }
+crossfoot-xsd = { path = "crates/xsd", version = "0.1.0" }
+crossfoot-dts = { path = "crates/dts", version = "0.1.0" }
+crossfoot-instance = { path = "crates/instance", version = "0.1.0" }
+crossfoot-dimensions = { path = "crates/dimensions", version = "0.1.0" }
+crossfoot-inline = { path = "crates/inline", version = "0.1.0" }
+crossfoot-calc = { path = "crates/calc", version = "0.1.0" }
+crossfoot-xpath = { path = "crates/xpath", version = "0.1.0" }
+crossfoot-formula = { path = "crates/formula", version = "0.1.0" }
+crossfoot-table = { path = "crates/table", version = "0.1.0" }
+crossfoot-oim = { path = "crates/oim", version = "0.1.0" }
+crossfoot-render = { path = "crates/render", version = "0.1.0" }
+crossfoot = { path = "crates/engine", version = "0.1.0" }
 indexmap = "2"
 num-bigint = "0.4"
 num-traits = "0.2"

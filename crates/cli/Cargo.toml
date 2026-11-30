@@ -12,7 +12,7 @@ crossfoot-core.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
-crossfoot-licence = { path = "../licence" }
+crossfoot-licence = { path = "../licence", version = "0.1.0" }
 crossfoot-table.workspace = true
 crossfoot-oim.workspace = true
 crossfoot-render.workspace = true
