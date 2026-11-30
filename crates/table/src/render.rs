@@ -405,13 +405,6 @@ impl<'a> Renderer<'a> {
             }
         }
         let n_aspects = vals.len();
-        let concept_abstract = match vals.get(&Aspect::Concept) {
-            Some(AVal::QName(q)) => self.dts.concept(q).map(|c| c.is_abstract).unwrap_or(false),
-            _ => false,
-        };
-        if concept_abstract {
-            return (BodyCell::default(), n_aspects, true);
-        }
         let mut cell = BodyCell::default();
         for f in facts {
             if self.fact_matches(f, &vals) {
