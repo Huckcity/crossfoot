@@ -1228,11 +1228,8 @@ impl<'a> Renderer<'a> {
             if !ok {
                 continue;
             }
+            // an explicit dimension's default member counts as reported
             let v = f.value(&aspect, &self.defaults);
-            let v = match (&aspect, v) {
-                (Aspect::Dim(d), AVal::QName(m)) if self.defaults.get(d) == Some(&m) => AVal::Absent,
-                (_, v) => v,
-            };
             if v == AVal::Absent && !include_unreported {
                 continue;
             }

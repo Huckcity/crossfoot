@@ -91,6 +91,19 @@ impl InstTree {
     pub fn new(inst: &Instance) -> Option<InstTree> {
         let d = inst.docs.first()?;
         let (doc, map) = build_tree(d);
+        {
+            // QName-valued XBRL elements atomize as xs:QName
+            let mut types = doc.types.borrow_mut();
+            for e in d.elements() {
+                let qn = (e.ns() == crossfoot_core::ns::XBRLI && e.local() == "measure")
+                    || (e.ns() == crossfoot_core::ns::XBRLDI && e.local() == "explicitMember");
+                if qn {
+                    if let Some(&i) = map.get(e.id.0 as usize) {
+                        types.insert(i, AT::QName);
+                    }
+                }
+            }
+        }
         Some(InstTree { doc, map })
     }
     pub fn item(&self, node: crossfoot_core::NodeId) -> Option<Item> {
