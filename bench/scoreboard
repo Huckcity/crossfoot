@@ -20,7 +20,7 @@ env = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get("CARGO_BUILD_JOBS", "6"))
 if "--no-build" not in args:
     subprocess.run(["cargo", "build", "--release", "-q", "-p", "crossfoot-bench", "-p", "crossfoot-cli"], check=True, env=env)
 
-SUITES = ["xbrl21", "dimensions", "inline", "formula", "table", "utr", "esef"]
+SUITES = ["xbrl21", "xsd", "dimensions", "inline", "formula", "table", "utr", "esef"]
 rows = {}
 for s in SUITES:
     t = time.time()

@@ -36,6 +36,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "formula", index: "formula-conformance-2022-07-21/formula-conformance-2022-07-21/index.xml", mode: "formula" },
     Suite { name: "table", index: "table-linkbase-conformance-2024-12-17/table-linkbase-conformance-2024-12-17/testcases-index.xml", mode: "table" },
     Suite { name: "utr", index: "utr-structure-conf-cr-2013-11-18/conf/utr-structure/index.xml", mode: "utr" },
+    Suite { name: "xsd", index: "xsdtests/index.xml", mode: "xbrl21" },
     Suite { name: "esef", index: "esef_conformance_suite_2024/esef_conformance_suite_2024/index_inline_xbrl.xml", mode: "esef" },
 ];
 
