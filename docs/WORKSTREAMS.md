@@ -62,3 +62,11 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
    with `IOerror` (DTS discovery of `http://www.example.com/...`). Either unpack it into the cache
    (`<cache>/http/www.example.com/…`) in the bench setup, or have the resolver honour taxonomy
    package catalogs (`META-INF/catalog.xml`).
+3. **engine — one DTS per inline target.** `Engine::load` discovers a single DTS from the union
+   of every target's `schemaRef`/`linkbaseRef`. Targets may reference different taxonomies
+   (`PASS-references-ix-target-attr` uses `schema1.xsd` for the default target and
+   `schema2.xsd` for `TARGET`, which declare the same elements → `xmlSchema:duplicateElement`).
+   Minimal change: discover from the default target's references only (`set.instances[0]`, which
+   is what Arelle loads by default) and validate the other targets' instances against their own
+   DTS when `Loaded` can hold one per instance (e.g. `Loaded::target_dts: Vec<Dts>` parallel to
+   `instances`).
