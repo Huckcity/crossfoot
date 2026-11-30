@@ -789,7 +789,13 @@ fn matcher_for(p: &Particle) -> Matcher {
     Matcher::Nfa(Nfa::build(p))
 }
 
+/// The model of `xs:anyType` (mixed, any element and attribute, lax), built once.
 fn any_type_model() -> Arc<Model> {
+    static ANY: std::sync::OnceLock<Arc<Model>> = std::sync::OnceLock::new();
+    ANY.get_or_init(build_any_type_model).clone()
+}
+
+fn build_any_type_model() -> Arc<Model> {
     let p = Particle {
         min: 0,
         max: None,
