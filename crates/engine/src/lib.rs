@@ -121,7 +121,7 @@ impl Engine {
             let (dts, d2) = crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &Default::default());
             diags.extend(d2);
             diags.extend(set.diags.iter().cloned());
-            let instances = set.instances.iter().map(|i| clone_instance(i)).collect();
+            let instances = set.instances.iter().map(clone_instance).collect();
             return Loaded { kind: InputKind::Inline, dts, instances, diags, inline: Some(set) };
         }
         let first = docs[0].clone();

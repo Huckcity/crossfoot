@@ -238,7 +238,7 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
         let mut output_ok = true;
         if let Some(exp) = &v.expected_instance {
             if mode == "inline" {
-                let el = engine.load(&[exp.clone()]);
+                let el = engine.load(std::slice::from_ref(exp));
                 let a = engine.dump(&el, &[]).facts;
                 let b = engine.dump(&loaded, &[]).facts;
                 if a != b {
@@ -270,7 +270,7 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
                 let gl: Vec<String> = got.iter().map(|c| local_of(c)).collect();
                 v.expected_codes.iter().any(|e| gl.contains(&local_of(e)))
             };
-            let strict_ok = verdict_ok && code_ok && (v.expected_valid.then_some(output_ok).unwrap_or(true));
+            let strict_ok = verdict_ok && code_ok && if v.expected_valid { output_ok } else { true };
             let mut note = note;
             if !strict_ok && note.is_empty() {
                 note = diags.iter().filter(|d| d.is_error()).take(2).map(|d| d.to_string()).collect::<Vec<_>>().join(" | ");

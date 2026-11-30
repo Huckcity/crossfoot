@@ -76,7 +76,7 @@ impl StdResolver {
     }
     pub fn add_remap(&mut self, prefix: &str, replacement: &str) {
         self.remaps.push((prefix.to_string(), replacement.to_string()));
-        self.remaps.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        self.remaps.sort_by_key(|r| std::cmp::Reverse(r.0.len()));
     }
     pub fn add_document(&self, uri: &str, bytes: Vec<u8>) {
         self.mem.write().unwrap().insert(uri.to_string(), Arc::from(bytes));
