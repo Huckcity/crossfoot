@@ -3,6 +3,8 @@
 //! and validates; when documents are missing it returns their URIs so the page can fetch
 //! them and call `run` again.
 
+pub mod api;
+
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, RwLock};
 
