@@ -254,9 +254,6 @@ impl<'a> SideIdx<'a> {
             arcroles,
         }
     }
-    fn concept(&self, q: &Option<QName>) -> Option<&'a Concept> {
-        q.as_ref().and_then(|q| self.dts.concepts.get(q))
-    }
     fn is_element_in_group(&self, q: &QName, head: &str) -> bool {
         self.dts.schemas.elements.contains_key(q)
             && self
@@ -489,7 +486,7 @@ impl<'a> V<'a> {
         let code = concept_ref_code(e.ns());
         let fq = child_qname(e, "fromConcept");
         let tq = child_qname(e, "toConcept");
-        if name != "conceptAdd" && self.from.as_ref().unwrap().concept(&fq).is_none() {
+        if name != "conceptAdd" && self.lookup(true, &fq).is_none() {
             let m = format!(
                 "{} fromConcept {:?} does not reference a concept in fromDTS",
                 name,
@@ -497,7 +494,7 @@ impl<'a> V<'a> {
             );
             self.err(code, e, m);
         }
-        if name != "conceptDelete" && self.to.as_ref().unwrap().concept(&tq).is_none() {
+        if name != "conceptDelete" && self.lookup(false, &tq).is_none() {
             let m = format!(
                 "{} toConcept {:?} does not reference a concept in toDTS",
                 name,
@@ -514,8 +511,8 @@ impl<'a> V<'a> {
         let tq = child_qname(e, "toConcept");
         let from = self.from.as_ref().unwrap();
         let to = self.to.as_ref().unwrap();
-        let fc = from.concept(&fq);
-        let tc = to.concept(&tq);
+        let fc = self.lookup(true, &fq);
+        let tc = self.lookup(false, &tq);
         let mut errs: Vec<(String, String)> = Vec::new();
         let code = concept_ref_code(evns).to_string();
         let has_from = !name.ends_with("Add") || child(e, "fromConcept").is_some();
@@ -632,10 +629,24 @@ impl<'a> V<'a> {
                 let Some(rc) = child(e, child_name) else {
                     continue;
                 };
+                let value = rc.att("value").unwrap_or("").trim();
                 let Some(concept) = concept else {
+                    // the concept is already reported; the identifier must still be a resource
+                    let href = resolve_uri(&rc.base_uri(), value);
+                    let is_res = crossfoot_dts::resolve_href(side.dts, &href)
+                        .map(|dn| side.res_by_node.contains_key(&dn))
+                        .unwrap_or(false);
+                    if !is_res {
+                        errs.push((
+                            details_code(evns, "invalidResourceIdentifier"),
+                            format!(
+                                "{} {} {} is not a resource in its DTS",
+                                name, child_name, value
+                            ),
+                        ));
+                    }
                     continue;
                 };
-                let value = rc.att("value").unwrap_or("").trim();
                 match check_resource(side, concept, &resolve_uri(&rc.base_uri(), value), kind) {
                     Ok(el) => elems.push(el),
                     Err((local, m)) => errs.push((

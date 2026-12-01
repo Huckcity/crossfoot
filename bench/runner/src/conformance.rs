@@ -486,7 +486,7 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
 /// Packaging repairs for the 2011 versioning suite (documented in the scoreboard notes):
 /// a testcase that names its report `x-report.xml` while the file is `x_report.xml` (names
 /// compared without `-`/`_` and case), and reports that use the standard versioning prefixes
-/// (`verrels`, `vercb`, ...) without declaring them get the declarations added. Returns `None`
+/// (`verrels`, `vercb`, ..., `xbrldt`) without declaring them get the declarations added. Returns `None`
 /// when no repair applies.
 fn repaired_report(uri: &str) -> Option<xml::Document> {
     let path = crossfoot_core::resolve::uri_to_path(uri)?;
@@ -518,13 +518,15 @@ fn repaired_report(uri: &str) -> Option<xml::Document> {
             "http://xbrl.org/2010/versioning-relationship-sets",
         ),
         ("veria", "http://xbrl.org/2010/versioning-instance-aspects"),
+        ("xbrldt", "http://xbrl.org/2005/xbrldt"),
     ];
     let start = text.find("<report").or_else(|| text.find("<ver:report"))?;
     let end = start + text[start..].find('>')?;
     let head = &text[start..end];
     let mut add = String::new();
     for (p, u) in decls {
-        if !head.contains(&format!("xmlns:{}=", p)) && text.contains(&format!("<{}:", p)) {
+        let used = text.contains(&format!("<{}:", p)) || text.contains(&format!(" {}:", p));
+        if !head.contains(&format!("xmlns:{}=", p)) && used {
             add.push_str(&format!(" xmlns:{}=\"{}\"", p, u));
         }
     }
