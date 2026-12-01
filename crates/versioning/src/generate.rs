@@ -656,22 +656,14 @@ impl<'a> Gen<'a> {
         let f = self.f;
         let t = self.t;
         let mut matched: HashSet<QName> = HashSet::new();
+        let mut deleted: Vec<&Concept> = Vec::new();
         for (fq, fc) in &f.concepts {
             if !is_item_or_tuple(fc) {
                 continue;
             }
             let tq = self.f2t(fq);
             let Some(tc) = t.concepts.get(&tq) else {
-                let mut none = None;
-                self.concept_event(
-                    &mut none,
-                    "vercu",
-                    "conceptDelete",
-                    Some(fc),
-                    None,
-                    vec![],
-                    vec![],
-                );
+                deleted.push(fc);
                 continue;
             };
             matched.insert(tq.clone());
@@ -746,6 +738,17 @@ impl<'a> Gen<'a> {
                         tc.balance.map(|p| format!("{:?}", p)),
                     ));
                 }
+            }
+            // a concept that changes kind (item, tuple, dimension, hypercube) through its
+            // substitution group: the other attribute changes follow from that
+            if fc.kind != tc.kind
+                && simple
+                    .iter()
+                    .any(|s| s.0 == "conceptSubstitutionGroupChange")
+            {
+                simple.retain(|s| {
+                    matches!(s.0, "conceptSubstitutionGroupChange" | "conceptIDChange")
+                });
             }
             for (kind, a, b) in simple {
                 let comments = vec![
@@ -937,15 +940,80 @@ impl<'a> Gen<'a> {
                 }
             }
         }
-        for (tq, tc) in &t.concepts {
-            if is_item_or_tuple(tc) && !matched.contains(tq) {
+        let added: Vec<&Concept> = t
+            .concepts
+            .iter()
+            .filter(|(tq, tc)| is_item_or_tuple(tc) && !matched.contains(*tq))
+            .map(|(_, c)| c)
+            .collect();
+        // renames: a deleted and an added concept in the same (mapped) namespace with the same
+        // id or the same name ignoring case, or the only deletion and addition in that
+        // namespace with the same type, period type, balance and substitution group
+        let mut renamed: Vec<(&Concept, &Concept)> = Vec::new();
+        for d in &deleted {
+            let ns_to = self.f2t(&d.qname).ns.clone();
+            let cands: Vec<&&Concept> = added.iter().filter(|a| a.qname.ns == ns_to).collect();
+            let dels_here = deleted
+                .iter()
+                .filter(|x| self.f2t(&x.qname).ns == ns_to)
+                .count();
+            let same_shape = |a: &Concept| {
+                a.type_name.as_ref().map(|q| self.t2f(q)) == d.type_name
+                    && a.period_type == d.period_type
+                    && a.balance == d.balance
+                    && a.substitution_group.as_ref().map(|q| self.t2f(q)) == d.substitution_group
+            };
+            let pick = cands
+                .iter()
+                .find(|a| a.id.is_some() && a.id == d.id)
+                .or_else(|| {
+                    cands
+                        .iter()
+                        .find(|a| a.qname.local.to_lowercase() == d.qname.local.to_lowercase())
+                })
+                .or_else(|| {
+                    (cands.len() == 1 && dels_here == 1 && same_shape(cands[0])).then(|| &cands[0])
+                });
+            if let Some(a) = pick {
+                if !renamed.iter().any(|(_, x)| x.qname == a.qname) {
+                    renamed.push((d, a));
+                }
+            }
+        }
+        for d in &deleted {
+            if let Some((_, a)) = renamed.iter().find(|(x, _)| x.qname == d.qname) {
+                let mut none = None;
+                self.concept_event(
+                    &mut none,
+                    "vercu",
+                    "conceptRename",
+                    Some(d),
+                    Some(a),
+                    vec![],
+                    vec![],
+                );
+            } else {
+                let mut none = None;
+                self.concept_event(
+                    &mut none,
+                    "vercu",
+                    "conceptDelete",
+                    Some(d),
+                    None,
+                    vec![],
+                    vec![],
+                );
+            }
+        }
+        for a in &added {
+            if !renamed.iter().any(|(_, x)| x.qname == a.qname) {
                 let mut none = None;
                 self.concept_event(
                     &mut none,
                     "vercu",
                     "conceptAdd",
                     None,
-                    Some(tc),
+                    Some(a),
                     vec![],
                     vec![],
                 );
@@ -1310,17 +1378,29 @@ impl<'a> Gen<'a> {
         let trels = sorted_rels(t, &self.ti, ar, Some(tlr), &Endpoint::Concept(tc.clone()));
         let t2f = self.ns_t2f.clone();
         // children are matched by (mapped) target concept, not by position
+        let pairs = self.match_targets(&frels, &trels);
         let mut tused = vec![false; trels.len()];
+        for j in pairs.iter().flatten() {
+            tused[*j] = true;
+        }
+        // a matched child whose rank among the matched children changed was reordered
+        let matched_js: Vec<usize> = pairs.iter().flatten().copied().collect();
+        let mut sorted_js = matched_js.clone();
+        sorted_js.sort_unstable();
+        // same children on both sides: renumbered orders are changes too
+        let stable = ar != arcrole::SUMMATION_ITEM
+            && pairs.iter().all(|p| p.is_some())
+            && matched_js.len() == trels.len();
+        let reordered: HashSet<usize> = matched_js
+            .iter()
+            .enumerate()
+            .filter(|(rank, j)| sorted_js[*rank] != **j)
+            .map(|(_, j)| *j)
+            .collect();
         for (i, fid) in frels.iter().enumerate() {
             let ftgt = target_concept(f, *fid);
             let want = ftgt.as_ref().map(|q| self.f2t(q));
-            let j = trels
-                .iter()
-                .enumerate()
-                .position(|(j, x)| !tused[j] && want.is_some() && target_concept(t, *x) == want);
-            if let Some(j) = j {
-                tused[j] = true;
-            }
+            let j = pairs[i];
             let tid = j.map(|j| trels[j]);
             let ttgt = tid.and_then(|x| target_concept(t, x));
             let matched = match (tid, &ttgt, &ftgt) {
@@ -1330,9 +1410,10 @@ impl<'a> Gen<'a> {
                 _ => None,
             };
             if let Some((tid, ttq, ftq)) = matched {
-                let fa = self.arc_attrs(f, *fid, &HashMap::new());
-                let ta = self.arc_attrs(t, tid, &t2f);
-                if fa != ta {
+                let fa = self.rel_attrs(f, *fid, &HashMap::new(), ar);
+                let ta = self.rel_attrs(t, tid, &t2f, ar);
+                let order_changed = stable && f.rel(*fid).order != t.rel(tid).order;
+                if fa != ta || order_changed || j.map(|j| reordered.contains(&j)).unwrap_or(false) {
                     let a = self.new_action();
                     let mut e = El::new("verrels:relationshipSetModelChange");
                     let fqn = self.qn(fc);
@@ -1459,11 +1540,21 @@ impl<'a> Gen<'a> {
     }
 
     fn diff_dimension_defaults(&mut self) {
+        // only dimensions used by a hypercube change the aspect model
         let defaults = |d: &Dts| -> Vec<(QName, QName)> {
+            let used: HashSet<QName> = d
+                .relationships(arcrole::HYPERCUBE_DIMENSION, None)
+                .filter_map(|(_, r)| match &r.to {
+                    Endpoint::Concept(q) => Some(q.clone()),
+                    _ => None,
+                })
+                .collect();
             let mut m: indexmap::IndexMap<QName, QName> = indexmap::IndexMap::new();
             for (_, r) in d.relationships(arcrole::DIMENSION_DEFAULT, None) {
                 if let (Endpoint::Concept(a), Endpoint::Concept(b)) = (&r.from, &r.to) {
-                    m.insert(a.clone(), b.clone());
+                    if used.contains(a) {
+                        m.insert(a.clone(), b.clone());
+                    }
                 }
             }
             m.into_iter().collect()
@@ -1635,9 +1726,10 @@ impl<'a> Gen<'a> {
         } else {
             ar
         };
+        let pairs = self.match_targets(&frels, &trels);
         for (i, fid) in frels.iter().enumerate() {
             let want = target_concept(f, *fid).map(|q| self.f2t(&q));
-            let tid = trels.get(i).copied();
+            let tid = pairs[i].map(|j| trels[j]);
             let ttgt = tid.and_then(|x| target_concept(t, x));
             let ftgt = target_concept(f, *fid);
             let matched = match (tid, ttgt, ftgt) {
@@ -1647,8 +1739,8 @@ impl<'a> Gen<'a> {
                 _ => None,
             };
             if let Some((tid, tt, ft)) = matched {
-                let fa = self.arc_attrs(f, *fid, &HashMap::new());
-                let ta = self.arc_attrs(t, tid, &self.ns_t2f);
+                let fa = self.drs_attrs(f, *fid, &HashMap::new());
+                let ta = self.drs_attrs(t, tid, &self.ns_t2f);
                 if fa != ta {
                     diffs.push((Some(*fid), Some(tid)));
                 } else {
@@ -1666,14 +1758,101 @@ impl<'a> Gen<'a> {
                 diffs.push((Some(*fid), None));
             }
         }
-        for (i, tid) in trels.iter().enumerate() {
-            let want = target_concept(t, *tid).map(|q| self.t2f(&q));
-            let fid = frels.get(i).copied();
-            let ftgt = fid.and_then(|x| target_concept(f, x));
-            if fid.is_none() || ftgt.is_none() || ftgt != want {
+        for (j, tid) in trels.iter().enumerate() {
+            if !pairs.contains(&Some(j)) {
                 diffs.push((None, Some(*tid)));
             }
         }
+    }
+
+    /// For each from-relationship, the index of the to-relationship with the corresponding
+    /// target concept (first unused match).
+    fn match_targets(&self, frels: &[RelId], trels: &[RelId]) -> Vec<Option<usize>> {
+        let mut used = vec![false; trels.len()];
+        frels
+            .iter()
+            .map(|fid| {
+                let want = target_concept(self.f, *fid).map(|q| self.f2t(&q));
+                let j = trels.iter().enumerate().position(|(j, x)| {
+                    !used[j] && want.is_some() && target_concept(self.t, *x) == want
+                });
+                if let Some(j) = j {
+                    used[j] = true;
+                }
+                j
+            })
+            .collect()
+    }
+
+    /// The single direction of a set of member changes: all added or newly usable members
+    /// widen the aspect model, all removed or newly unusable ones narrow it.
+    fn members_direction(&self, diffs: &[(Option<RelId>, Option<RelId>)]) -> Option<&'static str> {
+        let mut dir: Option<&'static str> = None;
+        for d in diffs {
+            let k = match d {
+                (None, Some(_)) => "aspectModelAdd",
+                (Some(_), None) => "aspectModelDelete",
+                (Some(a), Some(b)) => self.usable_change(*a, *b)?,
+                _ => return None,
+            };
+            if dir.is_some() && dir != Some(k) {
+                return None;
+            }
+            dir = Some(k);
+        }
+        dir
+    }
+
+    /// Arc attributes compared for relationship sets: `order` is handled as reordering, and a
+    /// calculation's `priority` does not change the summation.
+    fn rel_attrs(
+        &self,
+        dts: &Dts,
+        id: RelId,
+        map: &HashMap<String, String>,
+        ar: &str,
+    ) -> BTreeSet<String> {
+        let mut v = self.arc_attrs(dts, id, map);
+        v.retain(|x| {
+            !(x.starts_with("{}order=")
+                || (ar == arcrole::SUMMATION_ITEM && x.starts_with("{}priority=")))
+        });
+        v
+    }
+
+    /// When two corresponding domain-member arcs differ only in `xbrldt:usable`, the kind of
+    /// aspect model change it makes (`aspectModelDelete` when the member becomes unusable).
+    fn usable_change(&self, a: RelId, b: RelId) -> Option<&'static str> {
+        let usable = |d: &Dts, id: RelId| {
+            !matches!(
+                d.arc_node(id).attr(ns::XBRLDT, "usable").map(str::trim),
+                Some("false") | Some("0")
+            )
+        };
+        let mut fa = self.drs_attrs(self.f, a, &HashMap::new());
+        let mut ta = self.drs_attrs(self.t, b, &self.ns_t2f);
+        fa.retain(|x| !x.contains("}usable="));
+        ta.retain(|x| !x.contains("}usable="));
+        if fa != ta {
+            return None;
+        }
+        match (usable(self.f, a), usable(self.t, b)) {
+            (true, false) => Some("aspectModelDelete"),
+            (false, true) => Some("aspectModelAdd"),
+            _ => None,
+        }
+    }
+
+    /// Arc attributes for DRS comparisons, with XDT defaults removed (`closed="false"`,
+    /// `usable="true"`) so that stating a default is not a change.
+    fn drs_attrs(&self, dts: &Dts, id: RelId, map: &HashMap<String, String>) -> BTreeSet<String> {
+        let mut v = self.arc_attrs(dts, id, map);
+        v.retain(|x| {
+            !(x == &format!("{{{}}}closed=false", ns::XBRLDT)
+                || x == &format!("{{{}}}usable=true", ns::XBRLDT)
+                || x.starts_with("{}order="))
+        });
+        v
     }
 
     fn typed_domain_differs(&self, fd: &QName, td: &QName) -> bool {
@@ -1761,6 +1940,64 @@ impl<'a> Gen<'a> {
     ) {
         let f = self.f;
         let t = self.t;
+        // has-hypercube arcs: contextElement changes are relationship set changes; closed
+        // true -> false widens the aspect model (add), false -> true narrows it (delete)
+        for &h in hc {
+            let hr = f.rel(h);
+            let Some(hq) = target_concept(f, h) else {
+                continue;
+            };
+            let want = self.f2t(&hq);
+            let Some(&oh) = ohc.iter().find(|&&x| {
+                target_concept(t, x).as_ref() == Some(&want) && t.rel(x).arcrole == hr.arcrole
+            }) else {
+                continue;
+            };
+            let get = |d: &Dts, id: RelId, l: &str| {
+                d.arc_node(id)
+                    .attr(ns::XBRLDT, l)
+                    .map(|v| v.trim().to_string())
+            };
+            let closed = |d: &Dts, id: RelId| {
+                matches!(get(d, id, "closed").as_deref(), Some("true") | Some("1"))
+            };
+            if get(f, h, "contextElement") != get(t, oh, "contextElement") {
+                let a = self.rel_set_event(
+                    "relationshipSetModelChange",
+                    "fromRelationshipSet",
+                    hr.link_role.as_ref(),
+                    hr.arcrole.as_ref(),
+                );
+                let fq = self.qn(pri);
+                let hqn = self.qn(&hq);
+                self.rel_set_el(a).push(
+                    El::new("verrels:relationships")
+                        .attr("fromName", fq)
+                        .attr("toName", hqn),
+                );
+            }
+            let (fc_, tc_) = (closed(f, h), closed(t, oh));
+            if fc_ != tc_ {
+                let kind = if fc_ {
+                    "aspectModelAdd"
+                } else {
+                    "aspectModelDelete"
+                };
+                let a = self.aspect_event(kind);
+                let mut asp = El::new(if fc_ {
+                    "verdim:toAspects"
+                } else {
+                    "verdim:fromAspects"
+                });
+                let dims = self.dim_rels(if fc_ { t } else { f }, if fc_ { ohc } else { hc });
+                if fc_ {
+                    self.fill_aspects(t, &mut asp, opri, olr, &dims);
+                } else {
+                    self.fill_aspects(f, &mut asp, pri, lr, &dims);
+                }
+                self.actions[a].last_el_mut().unwrap().push(asp);
+            }
+        }
         // primary item domain-member hierarchy
         let mut pdiffs = Vec::new();
         self.drs_diff(pri, lr, opri, olr, arcrole::DOMAIN_MEMBER, &mut pdiffs, 0);
@@ -1768,7 +2005,7 @@ impl<'a> Gen<'a> {
         let tdims = self.dim_rels(t, ohc);
         for (fr, tr) in pdiffs {
             let kind = match (fr, tr) {
-                (Some(_), Some(_)) => "aspectModelChange",
+                (Some(a), Some(b)) => self.usable_change(a, b).unwrap_or("aspectModelChange"),
                 (Some(_), None) => "aspectModelDelete",
                 _ => "aspectModelAdd",
             };
@@ -1787,6 +2024,7 @@ impl<'a> Gen<'a> {
         // dimensions
         let key = |dts: &Dts, (id, na): &(RelId, bool)| (target_concept(dts, *id), *na);
         for fd in &fdims {
+            let mut kind_override: Option<&'static str> = None;
             let (fq, na) = key(f, fd);
             let Some(fq) = fq else { continue };
             let tq = self.f2t(&fq);
@@ -1817,6 +2055,11 @@ impl<'a> Gen<'a> {
                     let correspond =
                         ftyped == ttyped && (!ftyped || !self.typed_domain_differs(&fq, &tq));
                     if !mdiffs.is_empty() || !correspond {
+                        kind_override = if correspond {
+                            self.members_direction(&mdiffs)
+                        } else {
+                            None
+                        };
                         Some((Some(*fd), Some(*td)))
                     } else {
                         None
@@ -1824,7 +2067,7 @@ impl<'a> Gen<'a> {
                 }
             };
             if let Some((a_, b_)) = changed {
-                self.dim_event(pri, lr, opri, olr, a_, b_);
+                self.dim_event(pri, lr, opri, olr, a_, b_, kind_override.take());
             }
         }
         for td in &tdims {
@@ -1832,11 +2075,12 @@ impl<'a> Gen<'a> {
             let Some(tq) = tq else { continue };
             let fq = self.t2f(&tq);
             if !fdims.iter().any(|x| key(f, x) == (Some(fq.clone()), na)) {
-                self.dim_event(pri, lr, opri, olr, None, Some(*td));
+                self.dim_event(pri, lr, opri, olr, None, Some(*td), None);
             }
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn dim_event(
         &mut self,
         pri: &QName,
@@ -1845,8 +2089,10 @@ impl<'a> Gen<'a> {
         olr: &str,
         fd: Option<(RelId, bool)>,
         td: Option<(RelId, bool)>,
+        kind: Option<&'static str>,
     ) {
         let kind = match (fd, td) {
+            _ if kind.is_some() => kind.unwrap(),
             (Some(_), Some(_)) => "aspectModelChange",
             (Some(_), None) => "aspectModelDelete",
             _ => "aspectModelAdd",
