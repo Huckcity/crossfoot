@@ -639,7 +639,8 @@ pub fn main_with(packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>) -> anyhow
         .iter()
         .find(|s| s.name == name)
         .ok_or_else(|| anyhow::anyhow!("unknown suite {}", name))?;
-    let index = args.root.join(suite.index);
+    let root = std::fs::canonicalize(&args.root).unwrap_or_else(|_| args.root.clone());
+    let index = root.join(suite.index);
     let t0 = Instant::now();
     let mut vars: Vec<Variation> = testcase_files(&index)
         .iter()

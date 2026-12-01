@@ -12,6 +12,8 @@ fetch https://www.xbrl.org/2024/table-linkbase-conformance-2024-12-17.zip
 fetch https://www.xbrl.org/2013/utr-structure-conf-cr-2013-11-18.zip
 fetch https://www.esma.europa.eu/sites/default/files/2025-01/esef_conformance_suite_2024.zip
 fetch https://xbrl.org/Specification/formula/REC-2011-10-24/conformance/formula-conformance-2022-07-21.zip
+fetch https://www.xbrl.org/2014/extensible-enumerations-CONF-2014-10-29.zip
+fetch https://www.xbrl.org/2011/versioning-conformance-suite-2011-10-19.zip
 # W3C XSTS value/facet tests in XBRL form (Arelle's packaging)
 [ -s conformance/xsdtests.zip ] || curl -fsSL -o conformance/xsdtests.zip https://github.com/Arelle/xbrl-xsdtests/releases/download/v2026.08.07-1508/xbrl-xsdtests_v2026-08-07-1508.zip
 mkdir -p conformance/x/xsdtests && (cd conformance/x/xsdtests && unzip -qo ../../xsdtests.zip)

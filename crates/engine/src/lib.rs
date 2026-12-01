@@ -451,6 +451,9 @@ impl Engine {
         if opts.dimensions {
             out.extend(crossfoot_dimensions::validate_dts(dts));
         }
+        if opts.xbrl21 {
+            out.extend(crossfoot_instance::enumerations::validate_dts(dts));
+        }
         if opts.formula {
             out.extend(crossfoot_formula::validate_linkbases(dts));
         }

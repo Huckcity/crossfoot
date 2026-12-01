@@ -83,6 +83,8 @@ pub enum Feature {
     Tagger,
     /// Batch mode (folders, many filings per run).
     Batch,
+    /// Taxonomy diff and XBRL Versioning reports.
+    Versioning,
     /// The desktop app.
     Desktop,
     /// Commercial (non-AGPL) use: embedding the engine or running it as a service.
@@ -97,11 +99,12 @@ const SEAT_FEATURES: &[Feature] = &[
     Feature::Oim,
     Feature::Tagger,
     Feature::Batch,
+    Feature::Versioning,
     Feature::Desktop,
 ];
 
 impl Feature {
-    pub const ALL: [Feature; 9] = [
+    pub const ALL: [Feature; 10] = [
         Feature::RulePacks,
         Feature::Formula,
         Feature::Tables,
@@ -109,6 +112,7 @@ impl Feature {
         Feature::Oim,
         Feature::Tagger,
         Feature::Batch,
+        Feature::Versioning,
         Feature::Desktop,
         Feature::ServerUse,
     ];
@@ -123,6 +127,7 @@ impl Feature {
             Feature::Oim => "xBRL-JSON and xBRL-CSV conversion",
             Feature::Tagger => "The tagger",
             Feature::Batch => "Batch mode",
+            Feature::Versioning => "Taxonomy diff and versioning reports",
             Feature::Desktop => "The desktop app",
             Feature::ServerUse => "Commercial (non-AGPL) use",
         }
@@ -811,6 +816,8 @@ mod tests {
             Feature::Oim,
             Feature::Tagger,
             Feature::Batch,
+            Feature::Versioning,
+            Feature::Versioning,
             Feature::Desktop,
         ] {
             assert!(

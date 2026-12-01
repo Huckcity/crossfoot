@@ -347,14 +347,14 @@ fn taxonomy_cmd(engine: &Engine, cmd: TaxonomyCmd) -> anyhow::Result<()> {
             out,
         } => {
             refresh_revocations();
-            require(&entitlements()?, crossfoot_licence::Feature::Render)?;
+            require(&entitlements()?, crossfoot_licence::Feature::Versioning)?;
             let a = load_taxonomy(engine, &old)?;
             let b = load_taxonomy(engine, &new)?;
             let d = crossfoot_taxonomy::diff::diff_with(
                 &a.dts,
                 &b.dts,
-                &[old.clone()],
-                &[new.clone()],
+                std::slice::from_ref(&old),
+                std::slice::from_ref(&new),
                 &crossfoot_taxonomy::diff::DiffOptions {
                     lang,
                     full_references,
@@ -396,7 +396,7 @@ fn taxonomy_cmd(engine: &Engine, cmd: TaxonomyCmd) -> anyhow::Result<()> {
 
 fn versioning_cmd(engine: &Engine, cmd: VersioningCmd) -> anyhow::Result<()> {
     refresh_revocations();
-    require(&entitlements()?, crossfoot_licence::Feature::Render)?;
+    require(&entitlements()?, crossfoot_licence::Feature::Versioning)?;
     match cmd {
         VersioningCmd::Generate {
             from,
