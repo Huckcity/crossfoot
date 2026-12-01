@@ -43,7 +43,7 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 | dimensions | `crates/dimensions` | `conformance dimensions` | wave 1 | baseline 52.45% |
 | inline | `crates/inline` | `conformance inline` + corpus compare | wave 1 | baseline 22.67% |
 | table | `crates/table`, `bench/runner/src/table_check.rs` | `conformance table` | wave 2 done (rule/relationship/aspect nodes, filters, parameters, z-axis, tag selectors, static `xbrlte:*`) | 100.00% strict (364/364, honest: layout models compared Arelle-style; honest baseline 0.82%) |
-| rules | `crates/rules` (**private repo** `../crossfoot-pro`; judge with `conformance-pro`) | `conformance esef`, `conformance utr` | wave 2 | — |
+| rules | `crates/rules` (**private repo** `../crossfoot-pro`; judge with `conformance-pro`) | `conformance-pro esef/utr`; Arelle validate/UK on CH filings | wave 2 done | ESEF 97.34%, UTR 100%, UK vs Arelle 142/143 filings identical, 0 false errors |
 | rules | `crates/rules` | `conformance esef`, `conformance utr` | wave 2 | — |
 | oim / render / tagger | `crates/oim`, `crates/render`, `crates/tagger` | see CHARTER | wave 2–3 | — |
 | web app | `app/web`, `crates/wasm` | Playwright, screenshots | wave 2: browser validator built (`app/web/build.sh` → site `public/app/`), engine in a Web Worker, taxonomy via the site's `/tax/` mirror; report viewer, fact/facts/validation panels | CH filings: fact counts equal `crossfoot facts` (388/388, 129/129, 103/103); preview verified 30 Nov |

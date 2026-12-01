@@ -79,6 +79,8 @@ struct Variation {
     expected_codes: Vec<String>,
     /// Expected output instance (inline extraction / formula output).
     expected_instance: Option<String>,
+    /// Codes the variation says to ignore (`<ignore-error>`).
+    ignore_codes: Vec<String>,
     /// All expected outputs with their ix target (inline multi-target variations).
     expected_targets: Vec<(Option<String>, String)>,
     /// Raw `<result>` text for workstreams (assertion counts, table outputs).
@@ -226,6 +228,7 @@ fn variations(tc: &Path) -> Vec<Variation> {
         let mut expected_instance = None;
         let mut expected_targets = Vec::new();
         let mut result_xml = String::new();
+        let mut ignore_codes = Vec::new();
         if let Some(r) = result {
             result_xml = r.to_xml();
             match r.att("expected").map(|s| s.trim()) {
@@ -236,6 +239,9 @@ fn variations(tc: &Path) -> Vec<Variation> {
             for e in el_local(r, "error") {
                 expected_codes.push(e.string_value().trim().to_string());
                 expected_valid = false;
+            }
+            for e in el_local(r, "ignore-error") {
+                ignore_codes.push(e.string_value().trim().to_string());
             }
             for i in el_local(r, "instance") {
                 let f = i.string_value().trim().to_string();
@@ -260,6 +266,7 @@ fn variations(tc: &Path) -> Vec<Variation> {
             expected_codes,
             expected_instance,
             expected_targets,
+            ignore_codes,
             result_xml,
         });
     }
@@ -347,18 +354,32 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
     let millis = t0.elapsed().as_millis();
     match res {
         Ok((diags, output_ok, note)) => {
+            let ignored: Vec<String> = v.ignore_codes.iter().map(|c| local_of(c)).collect();
             let mut got: Vec<String> = diags
                 .iter()
                 .filter(|d| d.is_error())
                 .map(|d| d.code.to_string())
+                .filter(|c| !ignored.contains(&local_of(c)))
                 .collect();
             got.sort();
             got.dedup();
-            let has_err = !got.is_empty();
+            // warnings carrying an expected code count for invalid variations (as in Arelle's runner)
+            let expected_l: Vec<String> = v.expected_codes.iter().map(|c| local_of(c)).collect();
+            let warn_hit: Vec<String> = diags
+                .iter()
+                .filter(|d| !d.is_error())
+                .map(|d| d.code.to_string())
+                .filter(|c| expected_l.contains(&local_of(c)))
+                .collect();
+            let has_err = !got.is_empty() || (!v.expected_valid && !warn_hit.is_empty());
             let verdict_ok = has_err != v.expected_valid;
             let code_ok = v.expected_codes.is_empty() || {
-                let gl: Vec<String> = got.iter().map(|c| local_of(c)).collect();
-                v.expected_codes.iter().any(|e| gl.contains(&local_of(e)))
+                let gl: Vec<String> = got
+                    .iter()
+                    .chain(warn_hit.iter())
+                    .map(|c| local_of(c))
+                    .collect();
+                expected_l.iter().any(|e| gl.contains(e))
             };
             let strict_ok =
                 verdict_ok && code_ok && if v.expected_valid { output_ok } else { true };
@@ -442,6 +463,16 @@ pub fn main_with(packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>) -> anyhow
     }
     if args.limit > 0 {
         vars.truncate(args.limit);
+    }
+    if suite.mode == "utr" {
+        // the UTR structure suite runs against its own registry (suite README)
+        std::env::set_var(
+            "CROSSFOOT_UTR",
+            index
+                .parent()
+                .unwrap()
+                .join("utr-for-structure-conformance-tests.xml"),
+        );
     }
     let mut resolver = default_resolver(&args.cache);
     // taxonomy packages shipped with a suite (e.g. inline tests/schemas/*.zip)
