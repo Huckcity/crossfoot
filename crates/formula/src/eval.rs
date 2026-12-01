@@ -313,7 +313,11 @@ impl<'a> Proc<'a> {
                         }
                         let n = inst.node(*value);
                         for ch in n.elements() {
-                            if let Some(at) = element_atomic_type(dts, ch.name()) {
+                            let at = element_atomic_type(dts, ch.name()).or_else(|| {
+                                let t = dts.schemas.element(ch.name())?.type_name.clone()?;
+                                union_member_atomic(dts, &t, ch.string_value().trim(), 0)
+                            });
+                            if let Some(at) = at {
                                 let x = map[ch.id.0 as usize];
                                 if x != xp::NONE {
                                     types.insert(x, at);

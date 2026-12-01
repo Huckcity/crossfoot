@@ -52,7 +52,8 @@ pub fn register(r: &mut Reg) {
         },
     );
     r.f(
-        "fn:string-join($a as xs:anyAtomicType*, $sep as xs:string) as xs:string",
+        // XPath 2.0 signature (formula and table linkbases are XPath 2.0): strings only
+        "fn:string-join($a as xs:string*, $sep as xs:string) as xs:string",
         |_, a| {
             let sep = arg_str(a, 1);
             let parts: Vec<Rc<str>> = a[0]

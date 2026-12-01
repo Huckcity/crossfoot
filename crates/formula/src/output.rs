@@ -915,12 +915,12 @@ impl<'a> Proc<'a> {
             let mut precision: Option<f64> = None;
             if numeric && !is_fraction {
                 if let Some(a) = self.rule_prog_atomic(st, fnode, &rules, &RK::Decimals)? {
-                    let d = a.to_f64();
+                    let d = acc_f64(&a);
                     decimals = Some(d);
                     of.decimals = Some(fmt_acc(d));
                 } else {
                     let p = match self.rule_prog_atomic(st, fnode, &rules, &RK::Precision)? {
-                        Some(a) => a.to_f64(),
+                        Some(a) => acc_f64(&a),
                         None => 0.0,
                     };
                     precision = Some(p);
@@ -1176,6 +1176,14 @@ impl<'a> Proc<'a> {
             }
         }
         true
+    }
+}
+
+/// A decimals/precision rule value: a number, or the string 'INF'.
+fn acc_f64(a: &Atomic) -> f64 {
+    match a {
+        Atomic::String(s, _) | Atomic::Untyped(s) if s.trim() == "INF" => f64::INFINITY,
+        _ => a.to_f64(),
     }
 }
 
