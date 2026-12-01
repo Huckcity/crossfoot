@@ -215,6 +215,14 @@ impl Model {
             let Some(&vi) = vs_index.get(&f) else {
                 continue;
             };
+            // only arcs to variables and parameters define variables (21291 V-01)
+            let te = &dts.resource(t).element;
+            if !(te.is(NS_VARIABLE, "factVariable")
+                || te.is(NS_VARIABLE, "generalVariable")
+                || te.is(NS_VARIABLE, "parameter"))
+            {
+                continue;
+            }
             let arc = dts.arc_node(rid);
             let name = arc
                 .att("name")

@@ -135,6 +135,8 @@ pub struct Proc<'a> {
         RefCell<HashMap<(usize, ResourceId, Vec<Aspect>), Rc<HashMap<Vec<u32>, Vec<usize>>>>>,
     /// Interned aspect values (see `aspect_id`).
     pub aspect_ids: RefCell<HashMap<(usize, Aspect), u32>>,
+    /// Typed dimensions with a custom equality definition (via their typed domain element).
+    pub eq_defs: HashMap<QName, ResourceId>,
     pub interned: RefCell<HashMap<String, u32>>,
     pub max_evaluations: usize,
 }
@@ -312,7 +314,10 @@ impl<'a> Proc<'a> {
                             continue;
                         }
                         let n = inst.node(*value);
-                        for ch in n.elements() {
+                        for ch in n.descendants().filter(|d| d.is_element()) {
+                            if ch.id == n.id {
+                                continue;
+                            }
                             let at = element_atomic_type(dts, ch.name()).or_else(|| {
                                 let t = dts.schemas.element(ch.name())?.type_name.clone()?;
                                 union_member_atomic(dts, &t, ch.string_value().trim(), 0)
@@ -325,6 +330,39 @@ impl<'a> Proc<'a> {
                             }
                         }
                     }
+                }
+            }
+        }
+        // custom equality definitions: typed domain element -> equalityDefinition
+        let mut by_domain: HashMap<QName, ResourceId> = HashMap::new();
+        for (_, r) in dts.relationships(AR_EQUALITY_DEF, None) {
+            let dom = match &r.from {
+                crossfoot_core::Endpoint::Concept(q) => Some(q.clone()),
+                crossfoot_core::Endpoint::Element(d, n) => {
+                    let el = dts.node(*d, *n);
+                    let tns = el
+                        .ancestors()
+                        .find(|a| a.local() == "schema")
+                        .and_then(|s| s.att("targetNamespace"))
+                        .unwrap_or("");
+                    el.att("name").map(|nm| QName::new(tns, nm.trim()))
+                }
+                _ => None,
+            };
+            let to = match &r.to {
+                crossfoot_core::Endpoint::Resource(t) => Some(*t),
+                crossfoot_core::Endpoint::Element(d, n) => model.res_index.get(&(*d, *n)).copied(),
+                _ => None,
+            };
+            if let (Some(dom), Some(to)) = (dom, to) {
+                by_domain.entry(dom).or_insert(to);
+            }
+        }
+        let mut eq_defs: HashMap<QName, ResourceId> = HashMap::new();
+        if !by_domain.is_empty() {
+            for (q, c) in dts.concepts.iter() {
+                if let Some(t) = c.typed_domain.as_ref().and_then(|d| by_domain.get(d)) {
+                    eq_defs.insert(q.clone(), *t);
                 }
             }
         }
@@ -379,6 +417,7 @@ impl<'a> Proc<'a> {
             filtered: RefCell::new(HashMap::new()),
             implicit_index: RefCell::new(HashMap::new()),
             aspect_ids: RefCell::new(HashMap::new()),
+            eq_defs,
             interned: RefCell::new(HashMap::new()),
         });
         let ptr = &*p as *const Proc<'_> as *const ();
@@ -1068,14 +1107,26 @@ impl<'a> Proc<'a> {
                 .collect();
             aspects.sort();
             let mut parts: Vec<Vec<usize>> = Vec::new();
-            let mut part_of: HashMap<Vec<u32>, usize> = HashMap::new();
-            for &f in facts.iter() {
-                let sig = self.aspect_sig(f, &aspects);
-                match part_of.get(&sig) {
-                    Some(&i) => parts[i].push(f),
-                    None => {
-                        part_of.insert(sig, parts.len());
-                        parts.push(vec![f]);
+            if self.hashable(&aspects) {
+                let mut part_of: HashMap<Vec<u32>, usize> = HashMap::new();
+                for &f in facts.iter() {
+                    let sig = self.aspect_sig(f, &aspects);
+                    match part_of.get(&sig) {
+                        Some(&i) => parts[i].push(f),
+                        None => {
+                            part_of.insert(sig, parts.len());
+                            parts.push(vec![f]);
+                        }
+                    }
+                }
+            } else {
+                for &f in facts.iter() {
+                    match parts
+                        .iter_mut()
+                        .find(|p| self.aspects_match(Some(f), p[0], &aspects))
+                    {
+                        Some(p) => p.push(f),
+                        None => parts.push(vec![f]),
                     }
                 }
             }
@@ -1181,7 +1232,11 @@ impl<'a> Proc<'a> {
             return facts.to_vec();
         }
         // index the cached candidates by the aspect values of the largest group
-        if indexable && facts.len() > 8 && testable.iter().all(|t| t.0.is_some()) {
+        if indexable
+            && facts.len() > 8
+            && testable.iter().all(|t| t.0.is_some())
+            && testable.iter().all(|t| self.hashable(&t.1))
+        {
             testable.sort_by_key(|t| std::cmp::Reverse(t.1.len()));
             let (u, asp) = (testable[0].0.unwrap(), testable[0].1.clone());
             let key = (st.vsi, vb.res, asp.clone());

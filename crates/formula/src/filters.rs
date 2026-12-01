@@ -332,7 +332,8 @@ impl<'a> Proc<'a> {
             return Ok(r);
         }
         if ns == NS_ACF {
-            return Ok(if cmpl { vec![] } else { facts.to_vec() });
+            // aspect cover filters only cover; complement has no effect (61000 V-20)
+            return Ok(facts.to_vec());
         }
         if ns == NS_DF && local == "explicitDimension" {
             return self.explicit_dim_filter(st, n, facts, cmpl);

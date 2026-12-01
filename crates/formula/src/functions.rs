@@ -414,14 +414,9 @@ impl<'a> Proc<'a> {
                 let f = self.fact_arg(a, 0)?;
                 let d = qname_arg(a, 1)?;
                 Ok(match self.dim_value(f, &d) {
+                    // the xbrldi:typedMember element (as Arelle's dimValue)
                     Some(DV::Typed(_, fr, _)) => {
-                        let x = self.map[fr.node.0 as usize];
-                        let tm = self.tree.node(x);
-                        tm.children()
-                            .filter(|c| c.kind() == NodeKind::Element)
-                            .take(1)
-                            .map(Item::Node)
-                            .collect()
+                        vec![Item::Node(self.tree.node(self.map[fr.node.0 as usize]))]
                     }
                     _ => vec![],
                 })

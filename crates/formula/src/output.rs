@@ -879,6 +879,26 @@ impl<'a> Proc<'a> {
             return Ok(None);
         }
         let concept = concept.unwrap();
+        // the output must be XBRL-valid: the period must suit the concept's period type
+        if let Some(pt) = self.dts.concept(&concept).and_then(|c| c.period_type) {
+            let ok = match (&period, pt) {
+                (OutPeriod::Instant(_), crossfoot_core::PeriodType::Instant) => true,
+                (_, crossfoot_core::PeriodType::Duration) => {
+                    !matches!(period, OutPeriod::Instant(_))
+                }
+                _ => false,
+            };
+            if !ok {
+                self.error(
+                    "xbrl.4.7.2:contextPeriodType",
+                    format!(
+                        "formula {}: output fact {} has a period that does not match its period type",
+                        self.res_label(vs.res),
+                        concept.clark()
+                    ),
+                );
+            }
+        }
         // value
         let vexpr = fnode.att("value").unwrap_or("()");
         let v = self.eval_expr(Some(st), fnode, vexpr, None)?;

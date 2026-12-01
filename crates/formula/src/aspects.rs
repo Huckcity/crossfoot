@@ -251,7 +251,76 @@ impl<'a> Proc<'a> {
         if f1 == f2 {
             return true;
         }
+        if let Aspect::Dim(d) = a {
+            if let Some(eq) = self.eq_defs.get(d) {
+                if let (Some(DV::Typed(..)), Some(DV::Typed(..))) =
+                    (self.dim_value(f1, d), self.dim_value(f2, d))
+                {
+                    return self.custom_equal(*eq, f1, f2);
+                }
+            }
+        }
         self.aspect_id(f1, a) == self.aspect_id(f2, a)
+    }
+
+    /// Can facts be grouped on these aspects by their aspect ids? (Not when a typed
+    /// dimension has a custom equality definition.)
+    pub fn hashable(&self, aspects: &[Aspect]) -> bool {
+        self.eq_defs.is_empty()
+            || !aspects
+                .iter()
+                .any(|a| matches!(a, Aspect::Dim(d) if self.eq_defs.contains_key(d)))
+    }
+
+    /// Evaluate a custom equality definition with `$aspectTest:a` / `$aspectTest:b` bound to
+    /// the two facts.
+    fn custom_equal(&self, eq: crossfoot_core::ResourceId, f1: usize, f2: usize) -> bool {
+        use std::collections::HashMap;
+        use std::rc::Rc;
+        const NS_AT: &str = "http://xbrl.org/2008/variable/aspectTest";
+        let a = QName::with_prefix(NS_AT, "a", "aspectTest");
+        let b = QName::with_prefix(NS_AT, "b", "aspectTest");
+        let mut g = HashMap::new();
+        let mut names = vec![a.clone(), b.clone()];
+        g.insert(crate::xp::xq(&a), 0);
+        g.insert(crate::xp::xq(&b), 1);
+        let mut vals = vec![
+            Some(Rc::new(vec![self.fact_item(f1)])),
+            Some(Rc::new(vec![self.fact_item(f2)])),
+        ];
+        let params = self.params.borrow();
+        for p in &self.model.params {
+            if !g.contains_key(&crate::xp::xq(&p.name)) {
+                g.insert(crate::xp::xq(&p.name), names.len());
+                names.push(p.name.clone());
+                vals.push(params.get(&p.name).cloned());
+            }
+        }
+        drop(params);
+        let st = crate::eval::EvalState {
+            vsi: 6_000_000,
+            scope: Rc::new(crate::eval::Scope {
+                globals: Rc::new(g),
+                names,
+            }),
+            vals,
+            bindings: Vec::new(),
+            uaf: HashMap::new(),
+            evals: Vec::new(),
+            seen: Default::default(),
+            exist_count: 0,
+            sat: 0,
+            unsat: 0,
+            messages: Vec::new(),
+        };
+        let n = self.res_node(eq);
+        match self.eval_bool(Some(&st), n, n.att("test").unwrap_or("true()"), None) {
+            Ok(v) => v,
+            Err(e) => {
+                self.xerror(&e, "equality definition");
+                false
+            }
+        }
     }
 
     pub fn aspects_match(&self, f1: Option<usize>, f2: usize, aspects: &[Aspect]) -> bool {

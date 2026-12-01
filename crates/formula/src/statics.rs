@@ -60,7 +60,48 @@ pub fn validate(dts: &Dts) -> Vec<Diagnostic> {
     check_severity(&mut s);
     check_messages(&mut s);
     check_equality_defs(&mut s);
+    check_dimension_filters(&mut s);
     s.out
+}
+
+/// A static explicit-dimension filter must name an explicit dimension (Arelle raises this
+/// when compiling the filter).
+fn check_dimension_filters(s: &mut S<'_>) {
+    const NS_DF: &str = "http://xbrl.org/2008/filter/dimension";
+    for (i, r) in s.dts.resources.iter().enumerate() {
+        if !r.element.is(NS_DF, "explicitDimension") {
+            continue;
+        }
+        let n = s.node(ResourceId(i as u32));
+        let Some(q) = n
+            .elements()
+            .find(|c| c.is(NS_DF, "dimension"))
+            .and_then(|d| d.elements().find(|c| c.is(NS_DF, "qname")))
+        else {
+            continue;
+        };
+        let is_static = n
+            .elements()
+            .filter(|c| c.is(NS_DF, "member"))
+            .all(|m| m.elements().any(|c| c.is(NS_DF, "qname")));
+        if !is_static {
+            continue;
+        }
+        let Some(dim) = crate::xp::resolve_qname(q, &q.string_value()) else {
+            continue;
+        };
+        let explicit = s
+            .dts
+            .concept(&dim)
+            .map(|c| c.kind == crossfoot_core::ConceptKind::Dimension && c.typed_domain.is_none())
+            .unwrap_or(false);
+        if !explicit {
+            s.err(
+                "xfie:invalidExplicitDimensionQName",
+                format!("{} is not an explicit dimension concept QName", dim.clark()),
+            );
+        }
+    }
 }
 
 fn check_params(s: &mut S<'_>) {
