@@ -441,6 +441,88 @@ impl Engine {
         }
     }
 
+    /// Run the selected validations with each Inline XBRL target over its own DTS, as
+    /// Arelle does (it loads every target of a document set as a separate report). `load`
+    /// builds one DTS from the default target's references; a target whose references
+    /// differ (UKSEF's `UKFRS` target points at the FRC taxonomy, KVK's
+    /// `filing-information` target at the KVK "other" entry point) is validated here over a
+    /// DTS discovered from its own references, with the report package mounted. Rule packs
+    /// run once per target.
+    pub fn validate_by_target(
+        &self,
+        mut loaded: Loaded,
+        opts: &ValidateOptions,
+    ) -> Vec<Diagnostic> {
+        use crossfoot_core::InstanceSource;
+        let refs_of = |i: &Instance| -> Vec<String> {
+            i.schema_refs
+                .iter()
+                .chain(i.linkbase_refs.iter())
+                .map(|r| r.to_string())
+                .collect()
+        };
+        let default_refs: Vec<String> = loaded
+            .instances
+            .iter()
+            .find(|i| matches!(&i.source, InstanceSource::Inline { target: None, .. }))
+            .map(&refs_of)
+            .unwrap_or_default();
+        let (mut own, mut rest) = (Vec::new(), Vec::new());
+        for inst in std::mem::take(&mut loaded.instances) {
+            let other = matches!(
+                &inst.source,
+                InstanceSource::Inline {
+                    target: Some(_),
+                    ..
+                }
+            ) && !refs_of(&inst).is_empty()
+                && refs_of(&inst) != default_refs;
+            if other {
+                rest.push(inst);
+            } else {
+                own.push(inst);
+            }
+        }
+        loaded.instances = own;
+        let mut out = self.validate(&loaded, opts);
+        if rest.is_empty() {
+            return out;
+        }
+        let resolver: Arc<dyn Resolver> = match &loaded.package {
+            Some(p) => {
+                let mut pkg = StdResolver::new();
+                pkg.allow_files = false;
+                if let Ok(bytes) = self.resolver.fetch(p) {
+                    let _ = pkg.add_taxonomy_package(p, &bytes);
+                }
+                Arc::new(PackageOverlay {
+                    pkg,
+                    base: self.resolver.clone(),
+                })
+            }
+            None => self.resolver.clone(),
+        };
+        for inst in rest {
+            let (dts, d) = crossfoot_dts::discover(
+                &refs_of(&inst),
+                &*resolver,
+                &self.cache,
+                &Default::default(),
+            );
+            let sub = Loaded {
+                kind: loaded.kind,
+                dts,
+                instances: vec![inst],
+                diags: d,
+                inline: None,
+                entries: loaded.entries.clone(),
+                package: loaded.package.clone(),
+            };
+            out.extend(self.validate(&sub, opts));
+        }
+        out
+    }
+
     /// Run the selected validations over a loaded filing. Load diagnostics are included.
     pub fn validate(&self, loaded: &Loaded, opts: &ValidateOptions) -> Vec<Diagnostic> {
         let mut out = loaded.diags.clone();
@@ -649,3 +731,24 @@ pub fn path_or_uri(s: &str) -> String {
 }
 
 pub use crossfoot_core::resolve::LoadError as EngineLoadError;
+
+/// A report package mounted over a base resolver (package entries and catalog first).
+struct PackageOverlay {
+    pkg: StdResolver,
+    base: Arc<dyn Resolver>,
+}
+
+impl Resolver for PackageOverlay {
+    fn map_uri(&self, uri: &str) -> String {
+        let m = self.pkg.map_uri(uri);
+        if m != uri {
+            m
+        } else {
+            self.base.map_uri(uri)
+        }
+    }
+    fn fetch(&self, uri: &str) -> Result<Arc<[u8]>, crossfoot_core::resolve::ResolveError> {
+        let m = self.pkg.map_uri(uri);
+        self.pkg.fetch(&m).or_else(|_| self.base.fetch(uri))
+    }
+}

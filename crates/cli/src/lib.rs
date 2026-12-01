@@ -670,7 +670,9 @@ pub fn main_with(
                 rules,
                 ..Default::default()
             };
-            let diags = engine.validate(&loaded, &opts);
+            let facts: usize = loaded.instances.iter().map(|i| i.facts.len()).sum();
+            let (dts_docs, concepts) = (loaded.dts.documents.len(), loaded.dts.concepts.len());
+            let diags = engine.validate_by_target(loaded, &opts);
             if json {
                 println!("{}", serde_json::to_string_pretty(&diags)?);
             } else {
@@ -678,12 +680,11 @@ pub fn main_with(
                     println!("{}", d);
                 }
                 let errors = diags.iter().filter(|d| d.is_error()).count();
-                let facts: usize = loaded.instances.iter().map(|i| i.facts.len()).sum();
                 eprintln!(
                     "{} facts, {} DTS documents, {} concepts — {} error(s), {} other message(s)",
                     facts,
-                    loaded.dts.documents.len(),
-                    loaded.dts.concepts.len(),
+                    dts_docs,
+                    concepts,
                     errors,
                     diags.len() - errors
                 );

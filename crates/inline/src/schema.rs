@@ -291,10 +291,58 @@ pub(crate) fn check_document(doc: &Document, diags: &mut Vec<Diagnostic>) {
             && n.parent_element()
                 .map(|p| is_ix_named(p, "resources"))
                 .unwrap_or(false)
-            && n.att("id").is_none()
         {
-            diags.push(err(CVC_4, format!("{} has no id attribute", name_of(n)), n));
+            if n.att("id").is_none() {
+                diags.push(err(CVC_4, format!("{} has no id attribute", name_of(n)), n));
+            }
+            if n.is(ns::XBRLI, "context") {
+                check_context_content(n, diags);
+            }
         }
+    }
+}
+
+/// `xbrli:context` content model (XBRL 2.1 schema): `entity` (`identifier`, `segment?`),
+/// `period`, `scenario?`, in that order and nothing else. Contexts in an XML instance are
+/// schema-validated by the XSD layer; contexts inside `ix:resources` are checked here.
+fn check_context_content(n: Node<'_>, diags: &mut Vec<Diagnostic>) {
+    let expect = |parent: Node<'_>, seq: &[(&str, bool)], diags: &mut Vec<Diagnostic>| {
+        let mut i = 0;
+        for c in parent.elements() {
+            while i < seq.len() && !c.is(ns::XBRLI, seq[i].0) && !seq[i].1 {
+                diags.push(err(
+                    CVC_2_4_A,
+                    format!(
+                        "{} is not expected in {}; {} is expected",
+                        name_of(c),
+                        name_of(parent),
+                        seq[i].0
+                    ),
+                    c,
+                ));
+                return;
+            }
+            while i < seq.len() && !c.is(ns::XBRLI, seq[i].0) {
+                i += 1;
+            }
+            if i == seq.len() {
+                diags.push(err(
+                    CVC_2_4_A,
+                    format!("{} is not expected in {}", name_of(c), name_of(parent)),
+                    c,
+                ));
+                return;
+            }
+            i += 1;
+        }
+    };
+    expect(
+        n,
+        &[("entity", false), ("period", false), ("scenario", true)],
+        diags,
+    );
+    if let Some(entity) = n.elements().find(|c| c.is(ns::XBRLI, "entity")) {
+        expect(entity, &[("identifier", false), ("segment", true)], diags);
     }
 }
 

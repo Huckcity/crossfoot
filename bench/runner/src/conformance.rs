@@ -86,6 +86,9 @@ struct Variation {
     expected_instance: Option<String>,
     /// Codes the variation says to ignore (`<ignore-error>`).
     ignore_codes: Vec<String>,
+    /// Codes the variation expects as warnings (`<warning>`): reported (as a warning or an
+    /// error) for strict, without making the variation invalid.
+    expected_warnings: Vec<String>,
     /// All expected outputs with their ix target (inline multi-target variations).
     expected_targets: Vec<(Option<String>, String)>,
     /// Formula parameters from `<data><parameter name= datatype= value=>` (Clark name,
@@ -111,12 +114,18 @@ struct Outcome {
     millis: u128,
 }
 
+/// Local part of an error code: after the last `:`, then after the last `.` unless that
+/// segment is a rule number (`NL.FR-NL-1.01`) — as Arelle's runner matches
+/// `xbrl.efr.esef.uk.unsupportedEntryPoint` against `ESEF.UKFRC1.unsupportedEntryPoint`.
 fn local_of(code: &str) -> String {
-    code.rsplit(':')
-        .next()
-        .unwrap_or(code)
-        .trim()
-        .to_ascii_lowercase()
+    let c = code.trim().trim_end_matches(['”', '"']);
+    let c = c.rsplit(':').next().unwrap_or(c).trim();
+    let last = c.rsplit('.').next().unwrap_or(c).trim();
+    if last.is_empty() || last.starts_with(|ch: char| ch.is_ascii_digit()) {
+        c.to_ascii_lowercase()
+    } else {
+        last.to_ascii_lowercase()
+    }
 }
 
 fn lenient_parse(path: &Path) -> Option<xml::Document> {
@@ -266,6 +275,7 @@ fn variations(tc: &Path) -> Vec<Variation> {
         let mut expected_targets = Vec::new();
         let mut result_xml = String::new();
         let mut ignore_codes = Vec::new();
+        let mut expected_warnings = Vec::new();
         if let Some(r) = result {
             result_xml = r.to_xml();
             match r.att("expected").map(|s| s.trim()) {
@@ -279,6 +289,9 @@ fn variations(tc: &Path) -> Vec<Variation> {
             }
             for e in el_local(r, "ignore-error") {
                 ignore_codes.push(e.string_value().trim().to_string());
+            }
+            for e in el_local(r, "warning") {
+                expected_warnings.push(e.string_value().trim().to_string());
             }
             for e in el_local(r, "versioningReport") {
                 let f = e.string_value().trim().to_string();
@@ -310,6 +323,7 @@ fn variations(tc: &Path) -> Vec<Variation> {
             expected_instance,
             expected_targets,
             ignore_codes,
+            expected_warnings,
             parameters,
             result_xml,
             versioning_report,
@@ -409,7 +423,14 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
     let millis = t0.elapsed().as_millis();
     match res {
         Ok((diags, output_ok, note)) => {
-            let ignored: Vec<String> = v.ignore_codes.iter().map(|c| local_of(c)).collect();
+            let expected_l: Vec<String> = v.expected_codes.iter().map(|c| local_of(c)).collect();
+            // an ignored code never hides an expected one with the same local name
+            let ignored: Vec<String> = v
+                .ignore_codes
+                .iter()
+                .map(|c| local_of(c))
+                .filter(|c| !expected_l.contains(c))
+                .collect();
             let mut got: Vec<String> = diags
                 .iter()
                 .filter(|d| d.is_error())
@@ -419,7 +440,6 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
             got.sort();
             got.dedup();
             // warnings carrying an expected code count for invalid variations (as in Arelle's runner)
-            let expected_l: Vec<String> = v.expected_codes.iter().map(|c| local_of(c)).collect();
             let warn_hit: Vec<String> = diags
                 .iter()
                 .filter(|d| !d.is_error())
@@ -436,8 +456,13 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
                     .collect();
                 expected_l.iter().any(|e| gl.contains(e))
             };
+            let all_l: Vec<String> = diags.iter().map(|d| local_of(&d.code)).collect();
+            let warn_ok = v
+                .expected_warnings
+                .iter()
+                .all(|w| all_l.contains(&local_of(w)));
             let strict_ok =
-                verdict_ok && code_ok && if v.expected_valid { output_ok } else { true };
+                verdict_ok && code_ok && warn_ok && if v.expected_valid { output_ok } else { true };
             let mut note = note;
             if !strict_ok && note.is_empty() {
                 note = diags
