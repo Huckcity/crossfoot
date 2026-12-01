@@ -329,7 +329,7 @@ impl Engine {
             .cloned()
             .collect();
         if !inline_docs.is_empty() {
-            let set = crossfoot_inline::load_document_set(inline_docs);
+            let set = crossfoot_inline::load_document_set(inline_docs.clone());
             let mut refs: Vec<String> = Vec::new();
             // The DTS comes from the default target's references (what Arelle loads); other
             // targets fall back to theirs only when the default target has none.
@@ -347,6 +347,9 @@ impl Engine {
             let (dts, d2) =
                 crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &Default::default());
             diags.extend(d2);
+            for d in &inline_docs {
+                diags.extend(self.check_schema_hints(d, &dts, true));
+            }
             diags.extend(set.diags.iter().cloned());
             let instances = set.instances.iter().map(clone_instance).collect();
             return Loaded {
@@ -407,6 +410,7 @@ impl Engine {
                 };
                 let (dts, d2) = crossfoot_dts::discover(&refs, &*self.resolver, &self.cache, &opts);
                 diags.extend(d2);
+                diags.extend(self.check_schema_hints(&first, &dts, false));
                 let (inst, d3) = crossfoot_instance::load_instance(first, &dts);
                 diags.extend(d3);
                 Loaded {
@@ -519,6 +523,54 @@ impl Engine {
                 package: loaded.package.clone(),
             };
             out.extend(self.validate(&sub, opts));
+        }
+        out
+    }
+
+    /// `xsi:schemaLocation` hints on an instance or inline document's root element must be
+    /// loadable: Arelle loads every hinted schema and reports `IOerror` for one it cannot
+    /// read (seen on Companies House filings hinting a local `xbrldi-2006.xsd` that is not
+    /// filed). Only the hinted documents themselves are checked, not their imports. As in
+    /// Arelle, hints for a namespace the DTS already has a schema for are not followed, nor
+    /// is an inline document's hint for the XHTML namespace.
+    fn check_schema_hints(
+        &self,
+        doc: &crossfoot_core::Document,
+        dts: &Dts,
+        inline: bool,
+    ) -> Vec<Diagnostic> {
+        let mut out = Vec::new();
+        let Some(root) = doc.document_element() else {
+            return out;
+        };
+        let Some(sl) = root.attr(crossfoot_core::ns::XSI, "schemaLocation") else {
+            return out;
+        };
+        let toks: Vec<&str> = sl.split_whitespace().collect();
+        for pair in toks.chunks(2) {
+            if let [ns, loc] = pair {
+                if (inline && *ns == "http://www.w3.org/1999/xhtml")
+                    || dts
+                        .documents
+                        .iter()
+                        .any(|d| d.target_namespace.as_deref() == Some(*ns))
+                {
+                    continue;
+                }
+                let uri = crossfoot_core::xml::resolve_uri(&root.base_uri(), loc);
+                if let Err(e) = self.cache.get_or_parse(&uri, &*self.resolver) {
+                    out.push(
+                        Diagnostic::error(
+                            "IOerror",
+                            format!(
+                                "cannot load schema {} named in xsi:schemaLocation: {}",
+                                uri, e
+                            ),
+                        )
+                        .at(root),
+                    );
+                }
+            }
         }
         out
     }
@@ -750,5 +802,50 @@ impl Resolver for PackageOverlay {
     fn fetch(&self, uri: &str) -> Result<Arc<[u8]>, crossfoot_core::resolve::ResolveError> {
         let m = self.pkg.map_uri(uri);
         self.pkg.fetch(&m).or_else(|_| self.base.fetch(uri))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmpdir(name: &str) -> PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("crossfoot-engine-{}-{}", name, std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    const IX: &str = r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://xbrl.org/2006/xbrldi HINT">
+<head><title>t</title></head><body><div style="display:none"><ix:header/></div></body></html>"#;
+
+    fn hint_errors(dir: &std::path::Path, hint: &str) -> usize {
+        let f = dir.join("report.html");
+        std::fs::write(&f, IX.replace("HINT", hint)).unwrap();
+        let engine = Engine::new(Arc::new(default_resolver(&[])));
+        let loaded = engine.load(&[path_or_uri(&f.to_string_lossy())]);
+        engine
+            .validate(&loaded, &ValidateOptions::default())
+            .iter()
+            .filter(|d| &*d.code == "IOerror" && d.message.contains("xsi:schemaLocation"))
+            .count()
+    }
+
+    #[test]
+    fn missing_schema_location_hint_is_an_io_error() {
+        let d = tmpdir("hint-missing");
+        assert_eq!(hint_errors(&d, "xbrldi-2006.xsd"), 1);
+    }
+
+    #[test]
+    fn loadable_schema_location_hint_is_fine() {
+        let d = tmpdir("hint-present");
+        std::fs::write(
+            d.join("xbrldi-2006.xsd"),
+            r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="http://xbrl.org/2006/xbrldi"/>"#,
+        )
+        .unwrap();
+        assert_eq!(hint_errors(&d, "xbrldi-2006.xsd"), 0);
     }
 }
