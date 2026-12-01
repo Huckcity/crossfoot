@@ -62,7 +62,7 @@ impl VB {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Matchable {
     F(usize),
     S(Vec<usize>),
@@ -81,6 +81,8 @@ pub struct EvalState {
     pub bindings: Vec<VB>,
     pub uaf: HashMap<Aspect, Option<usize>>,
     pub evals: Vec<Vec<(usize, Option<Matchable>)>>,
+    /// Every (slot, bound value) of `evals`, for a quick "not a duplicate" answer.
+    pub seen: HashSet<(usize, Matchable)>,
     pub exist_count: usize,
     pub sat: usize,
     pub unsat: usize,
@@ -118,6 +120,25 @@ pub struct Proc<'a> {
     pub cache: RefCell<HashMap<(usize, usize, u32, String), Rc<XPath>>>,
     pub cur: Cell<*const EvalState>,
     pub depth: Cell<usize>,
+    /// Externally supplied parameter values: Clark name → XPath expression.
+    pub overrides: HashMap<String, String>,
+    /// Facts by concept.
+    pub by_concept: HashMap<QName, Vec<usize>>,
+    /// Variables (by variable set) whose filters reference no other variable.
+    pub no_deps: RefCell<HashMap<(usize, ResourceId), bool>>,
+    pub res_refs: RefCell<HashMap<ResourceId, Rc<BTreeSet<QName>>>>,
+    /// Filter results of variables with no dependencies: facts, aspects defined, covered.
+    pub filtered:
+        RefCell<HashMap<(usize, ResourceId), (Rc<Vec<usize>>, HashSet<Aspect>, HashSet<Aspect>)>>,
+    /// Implicit-filter indexes over cached filter results: aspect-value signature → facts.
+    pub implicit_index:
+        RefCell<HashMap<(usize, ResourceId, Vec<Aspect>), Rc<HashMap<Vec<u32>, Vec<usize>>>>>,
+    /// Interned aspect values (see `aspect_id`).
+    pub aspect_ids: RefCell<HashMap<(usize, Aspect), u32>>,
+    /// Typed dimensions with a custom equality definition (via their typed domain element).
+    pub eq_defs: HashMap<QName, ResourceId>,
+    pub interned: RefCell<HashMap<String, u32>>,
+    pub max_evaluations: usize,
 }
 
 /// Extension hook: dispatches XPath extension-function calls to the processor.
@@ -143,6 +164,7 @@ pub fn err(code: &str, msg: impl Into<String>) -> XError {
         "xbrlfe" => "http://xbrl.org/2008/formula/error",
         "xbrlve" => "http://xbrl.org/2008/variable/error",
         "xfie" => "http://www.xbrl.org/2008/function/instance/error",
+        "xffe" => "http://www.xbrl.org/2010/function/formula/error",
         _ => "http://xbrl.org/error",
     };
     if p == "err" {
@@ -154,23 +176,42 @@ pub fn err(code: &str, msg: impl Into<String>) -> XError {
 impl<'a> Proc<'a> {
     pub fn new(dts: &'a Dts, inst: &'a Instance) -> Box<Proc<'a>> {
         let model = Model::load(dts);
-        let (tree, map) = match inst.docs.first() {
-            Some(d) => xp::build_tree(d),
+        let default_text = |n: Node<'_>| {
+            if n.attr(crossfoot_core::ns::XSI, "nil").is_some() {
+                return None;
+            }
+            let e = dts.schemas.element(n.name())?;
+            e.default
+                .as_ref()
+                .or(e.fixed.as_ref())
+                .map(|v| v.to_string())
+        };
+        let inline = matches!(inst.source, crossfoot_core::InstanceSource::Inline { .. });
+        let (tree, map, fact_x) = match inst.docs.first() {
+            Some(_) if inline => crate::target::build(inst, &default_text),
+            Some(d) => {
+                let (t, m) = xp::build_tree_with(d, &default_text);
+                (t, m, HashMap::new())
+            }
             None => {
                 let mut b = xt::TreeBuilder::new();
                 b.start_document();
                 b.end_document();
-                (b.finish(), vec![0])
+                (b.finish(), vec![0], HashMap::new())
             }
         };
         let mut facts = Vec::new();
         let mut x2fact = HashMap::new();
         for (fid, f) in inst.facts.iter().enumerate() {
-            let Some(fr) = f.node else { continue };
-            if fr.doc != 0 {
-                continue;
-            }
-            let x = map.get(fr.node.0 as usize).copied().unwrap_or(xp::NONE);
+            let x = if inline {
+                fact_x.get(&fid).copied().unwrap_or(xp::NONE)
+            } else {
+                let Some(fr) = f.node else { continue };
+                if fr.doc != 0 {
+                    continue;
+                }
+                map.get(fr.node.0 as usize).copied().unwrap_or(xp::NONE)
+            };
             if x == xp::NONE {
                 continue;
             }
@@ -228,11 +269,17 @@ impl<'a> Proc<'a> {
         {
             let mut types = tree.types.borrow_mut();
             for (fi, f) in facts.iter().enumerate() {
-                if f.tuple || f.nil {
+                if f.tuple {
+                    types.insert(f.x, AT::AnyType);
                     continue;
                 }
                 let _ = fi;
-                if let Some(at) = concept_atomic_type(dts, &f.concept) {
+                let at = concept_atomic_type(dts, &f.concept).or_else(|| {
+                    let t = dts.concept(&f.concept)?.type_name.clone()?;
+                    let v = inst.facts[f.fid].value.as_deref()?;
+                    union_member_atomic(dts, &t, v.trim(), 0)
+                });
+                if let Some(at) = at {
                     types.insert(f.x, at);
                 }
             }
@@ -267,8 +314,15 @@ impl<'a> Proc<'a> {
                             continue;
                         }
                         let n = inst.node(*value);
-                        for ch in n.elements() {
-                            if let Some(at) = element_atomic_type(dts, ch.name()) {
+                        for ch in n.descendants().filter(|d| d.is_element()) {
+                            if ch.id == n.id {
+                                continue;
+                            }
+                            let at = element_atomic_type(dts, ch.name()).or_else(|| {
+                                let t = dts.schemas.element(ch.name())?.type_name.clone()?;
+                                union_member_atomic(dts, &t, ch.string_value().trim(), 0)
+                            });
+                            if let Some(at) = at {
                                 let x = map[ch.id.0 as usize];
                                 if x != xp::NONE {
                                     types.insert(x, at);
@@ -278,6 +332,43 @@ impl<'a> Proc<'a> {
                     }
                 }
             }
+        }
+        // custom equality definitions: typed domain element -> equalityDefinition
+        let mut by_domain: HashMap<QName, ResourceId> = HashMap::new();
+        for (_, r) in dts.relationships(AR_EQUALITY_DEF, None) {
+            let dom = match &r.from {
+                crossfoot_core::Endpoint::Concept(q) => Some(q.clone()),
+                crossfoot_core::Endpoint::Element(d, n) => {
+                    let el = dts.node(*d, *n);
+                    let tns = el
+                        .ancestors()
+                        .find(|a| a.local() == "schema")
+                        .and_then(|s| s.att("targetNamespace"))
+                        .unwrap_or("");
+                    el.att("name").map(|nm| QName::new(tns, nm.trim()))
+                }
+                _ => None,
+            };
+            let to = match &r.to {
+                crossfoot_core::Endpoint::Resource(t) => Some(*t),
+                crossfoot_core::Endpoint::Element(d, n) => model.res_index.get(&(*d, *n)).copied(),
+                _ => None,
+            };
+            if let (Some(dom), Some(to)) = (dom, to) {
+                by_domain.entry(dom).or_insert(to);
+            }
+        }
+        let mut eq_defs: HashMap<QName, ResourceId> = HashMap::new();
+        if !by_domain.is_empty() {
+            for (q, c) in dts.concepts.iter() {
+                if let Some(t) = c.typed_domain.as_ref().and_then(|d| by_domain.get(d)) {
+                    eq_defs.insert(q.clone(), *t);
+                }
+            }
+        }
+        let mut by_concept: HashMap<QName, Vec<usize>> = HashMap::new();
+        for (i, f) in facts.iter().enumerate() {
+            by_concept.entry(f.concept.clone()).or_default().push(i);
         }
         let env = Rc::new(DynEnv::new());
         let (fns, fn_defs) = crate::functions::registry(&model, dts);
@@ -318,6 +409,16 @@ impl<'a> Proc<'a> {
             cache: RefCell::new(HashMap::new()),
             cur: Cell::new(std::ptr::null()),
             depth: Cell::new(0),
+            overrides: HashMap::new(),
+            max_evaluations: 0,
+            by_concept,
+            no_deps: RefCell::new(HashMap::new()),
+            res_refs: RefCell::new(HashMap::new()),
+            filtered: RefCell::new(HashMap::new()),
+            implicit_index: RefCell::new(HashMap::new()),
+            aspect_ids: RefCell::new(HashMap::new()),
+            eq_defs,
+            interned: RefCell::new(HashMap::new()),
         });
         let ptr = &*p as *const Proc<'_> as *const ();
         *p.ext.borrow_mut() = Some(Rc::new(FormulaExt { p: ptr }));
@@ -442,6 +543,8 @@ impl<'a> Proc<'a> {
         if let Some(s) = st {
             self.cur.set(s as *const EvalState);
         }
+        // the default context item is the input instance's xbrli:xbrl element (as Arelle)
+        let item = item.or_else(|| Some(self.root_item()));
         let r = x.evaluate(&mut ctx, item);
         self.cur.set(prev);
         self.depth.set(depth);
@@ -520,7 +623,7 @@ impl<'a> Proc<'a> {
         // consistency assertions with no evaluations still report 0/0
     }
 
-    fn eval_params(&self) {
+    pub(crate) fn eval_params(&self) {
         // evaluate in dependency order: repeat until no progress
         let mut pending: Vec<usize> = (0..self.model.params.len()).collect();
         let mut progress = true;
@@ -544,7 +647,9 @@ impl<'a> Proc<'a> {
                 if self.params.borrow().contains_key(&p.name) {
                     continue;
                 }
-                let v = match &p.select {
+                let over = self.overrides.get(&p.name.clark()).cloned();
+                let sel = over.as_ref().or(p.select.as_ref());
+                let v = match sel {
                     Some(sel) => match self.eval_expr(None, node, sel, Some(self.root_item())) {
                         Ok(v) => v,
                         Err(e) => {
@@ -687,6 +792,7 @@ impl<'a> Proc<'a> {
             bindings: Vec::new(),
             uaf: HashMap::new(),
             evals: Vec::new(),
+            seen: HashSet::new(),
             exist_count: 0,
             sat: 0,
             unsat: 0,
@@ -708,9 +814,43 @@ impl<'a> Proc<'a> {
         match vs.kind {
             SetKind::Existence => {
                 let node = self.res_node(vs.res);
+                // the test and messages see parameters only, not the variable-set variables
+                let mut g: HashMap<XQ, usize> = HashMap::new();
+                let mut names: Vec<QName> = Vec::new();
+                let mut vals: Vec<Option<Rc<Seq>>> = Vec::new();
+                for (i, n) in st.scope.names.iter().enumerate() {
+                    if vs.vars.iter().any(|v| {
+                        &v.name == n
+                            && !self
+                                .dts
+                                .resource(v.target)
+                                .element
+                                .is(NS_VARIABLE, "parameter")
+                    }) {
+                        continue;
+                    }
+                    g.insert(xp::xq(n), names.len());
+                    names.push(n.clone());
+                    vals.push(st.vals[i].clone());
+                }
+                let mut st = EvalState {
+                    vsi: 3_000_000 + vsi,
+                    scope: Rc::new(Scope {
+                        globals: Rc::new(g),
+                        names,
+                    }),
+                    vals,
+                    bindings: Vec::new(),
+                    uaf: HashMap::new(),
+                    evals: Vec::new(),
+                    seen: HashSet::new(),
+                    exist_count: st.exist_count,
+                    sat: st.sat,
+                    unsat: st.unsat,
+                    messages: std::mem::take(&mut st.messages),
+                };
                 let result = match node.att("test") {
                     Some(t) => {
-                        st.bindings.clear();
                         match self.eval_bool(
                             Some(&st),
                             node,
@@ -877,22 +1017,48 @@ impl<'a> Proc<'a> {
             .att("matches")
             .map(|v| v.trim() == "true")
             .unwrap_or(false);
-        let mut facts: Vec<usize> = (0..self.facts.len())
-            .filter(|&f| nils || !self.facts[f].nil)
-            .collect();
         let groups = vs.group_filters.clone();
-        facts = self.filter_facts(st, vb, facts, &groups, crate::filters::FType::Group)?;
-        vb.covered.clear();
         let farcs = self.model.var_filters(self.dts, vb.res);
-        facts = self.filter_facts(st, vb, facts, &farcs, crate::filters::FType::Var)?;
-        for &f in &facts {
-            if !self.facts[f].tuple && self.facts[f].ctx.is_some() {
-                for d in self.dim_aspects(f) {
+        let no_deps = self.var_no_deps(st.vsi, vb.res);
+        let cached = if no_deps {
+            self.filtered.borrow().get(&(st.vsi, vb.res)).cloned()
+        } else {
+            None
+        };
+        let mut facts: Rc<Vec<usize>> = match cached {
+            Some((facts, defined, covered)) => {
+                vb.defined = defined;
+                vb.covered = covered;
+                facts
+            }
+            None => {
+                let mut facts = self.initial_candidates(&groups, &farcs, nils);
+                facts = self.filter_facts(st, vb, facts, &groups, crate::filters::FType::Group)?;
+                vb.covered.clear();
+                facts = self.filter_facts(st, vb, facts, &farcs, crate::filters::FType::Var)?;
+                let mut dims: BTreeSet<QName> = BTreeSet::new();
+                let mut seen_ctx: HashSet<usize> = HashSet::new();
+                for &f in &facts {
+                    if let (false, Some(c)) = (self.facts[f].tuple, self.facts[f].ctx) {
+                        if seen_ctx.insert(c) {
+                            dims.extend(self.dim_aspects(f));
+                        }
+                    }
+                }
+                for d in dims {
                     vb.defined.insert(Aspect::Dim(d));
                 }
+                self.cover_aspect_cover_dims(vb, &farcs);
+                let facts = Rc::new(facts);
+                if no_deps {
+                    self.filtered.borrow_mut().insert(
+                        (st.vsi, vb.res),
+                        (facts.clone(), vb.defined.clone(), vb.covered.clone()),
+                    );
+                }
+                facts
             }
-        }
-        self.cover_aspect_cover_dims(vb, &farcs);
+        };
         let fallback = node.att("fallbackValue");
         let mut consider_fallback = fallback.is_some();
         if vs.implicit
@@ -902,8 +1068,8 @@ impl<'a> Proc<'a> {
                 .any(|b| b.kind == VKind::Fact && !b.fallback)
         {
             let count = facts.len();
-            facts = self.implicit_filter(st, vb, facts);
-            let no_deps = crate::deps::var_has_no_deps(&self.model, self.dts, vb.res);
+            facts = Rc::new(self.implicit_filter(st, vb, &facts, no_deps));
+            let no_deps = self.var_only_no_deps(vb.res);
             if consider_fallback
                 && no_deps
                 && count > 0
@@ -941,13 +1107,27 @@ impl<'a> Proc<'a> {
                 .collect();
             aspects.sort();
             let mut parts: Vec<Vec<usize>> = Vec::new();
-            for &f in &facts {
-                match parts
-                    .iter_mut()
-                    .find(|p| self.aspects_match(Some(f), p[0], &aspects))
-                {
-                    Some(p) => p.push(f),
-                    None => parts.push(vec![f]),
+            if self.hashable(&aspects) {
+                let mut part_of: HashMap<Vec<u32>, usize> = HashMap::new();
+                for &f in facts.iter() {
+                    let sig = self.aspect_sig(f, &aspects);
+                    match part_of.get(&sig) {
+                        Some(&i) => parts[i].push(f),
+                        None => {
+                            part_of.insert(sig, parts.len());
+                            parts.push(vec![f]);
+                        }
+                    }
+                }
+            } else {
+                for &f in facts.iter() {
+                    match parts
+                        .iter_mut()
+                        .find(|p| self.aspects_match(Some(f), p[0], &aspects))
+                    {
+                        Some(p) => p.push(f),
+                        None => parts.push(vec![f]),
+                    }
                 }
             }
             let all: Vec<Aspect> = vb
@@ -996,14 +1176,19 @@ impl<'a> Proc<'a> {
         }
         if consider_fallback {
             let v = self.eval_expr(Some(st), node, fallback.unwrap(), None)?;
-            if !v.is_empty() {
-                yields.push(Yield::Value(v));
-            }
+            // an empty fallback value still binds (to the empty sequence)
+            yields.push(Yield::Value(v));
         }
         Ok(yields)
     }
 
-    fn implicit_filter(&self, st: &EvalState, vb: &VB, facts: Vec<usize>) -> Vec<usize> {
+    fn implicit_filter(
+        &self,
+        st: &EvalState,
+        vb: &VB,
+        facts: &Rc<Vec<usize>>,
+        indexable: bool,
+    ) -> Vec<usize> {
         let mut aspects: BTreeSet<Aspect> = vb.defined.iter().cloned().collect();
         aspects.extend(st.uaf.keys().cloned());
         let aspects: Vec<Aspect> = aspects
@@ -1011,10 +1196,10 @@ impl<'a> Proc<'a> {
             .filter(|a| !vb.covered.contains(a) && *a != Aspect::Dims)
             .collect();
         if aspects.is_empty() {
-            if self.vb_tuple_only_uncovered_dim(vb, &facts) {
+            if self.vb_tuple_only_uncovered_dim(vb, facts) {
                 return vec![];
             }
-            return facts;
+            return facts.to_vec();
         }
         if st.bindings.len() == 1 {
             if let Some(Some(f)) = st.uaf.get(&Aspect::Dims) {
@@ -1027,7 +1212,7 @@ impl<'a> Proc<'a> {
                     if self.vb_tuple_only_uncovered_dim(&st.bindings[0], &[*f]) {
                         return vec![];
                     }
-                    return facts;
+                    return facts.to_vec();
                 }
             }
         }
@@ -1044,16 +1229,148 @@ impl<'a> Proc<'a> {
             }
         }
         if testable.is_empty() {
-            return facts;
+            return facts.to_vec();
+        }
+        // index the cached candidates by the aspect values of the largest group
+        if indexable
+            && facts.len() > 8
+            && testable.iter().all(|t| t.0.is_some())
+            && testable.iter().all(|t| self.hashable(&t.1))
+        {
+            testable.sort_by_key(|t| std::cmp::Reverse(t.1.len()));
+            let (u, asp) = (testable[0].0.unwrap(), testable[0].1.clone());
+            let key = (st.vsi, vb.res, asp.clone());
+            let idx = self.implicit_index.borrow().get(&key).cloned();
+            let idx = match idx {
+                Some(i) => i,
+                None => {
+                    let mut m: HashMap<Vec<u32>, Vec<usize>> = HashMap::new();
+                    for &f in facts.iter() {
+                        m.entry(self.aspect_sig(f, &asp)).or_default().push(f);
+                    }
+                    let m = Rc::new(m);
+                    self.implicit_index.borrow_mut().insert(key, m.clone());
+                    m
+                }
+            };
+            let sig = self.aspect_sig(u, &asp);
+            let mut out: Vec<usize> = idx.get(&sig).cloned().unwrap_or_default();
+            // `aspects_match` treats a fact as matching itself whatever its aspects
+            if !out.contains(&u) && facts.binary_search(&u).is_ok() {
+                out.push(u);
+                out.sort();
+            }
+            return out
+                .into_iter()
+                .filter(|&f| {
+                    testable[1..]
+                        .iter()
+                        .all(|(u, asp)| self.aspects_match(*u, f, asp))
+                })
+                .collect();
         }
         facts
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|&f| {
                 testable
                     .iter()
                     .all(|(u, asp)| self.aspects_match(*u, f, asp))
             })
             .collect()
+    }
+
+    /// Does the variable (and its variable set's group filters) reference no other variable?
+    pub fn var_no_deps(&self, vsi: usize, var: ResourceId) -> bool {
+        if let Some(b) = self.no_deps.borrow().get(&(vsi, var)) {
+            return *b;
+        }
+        let params: HashSet<&QName> = self.model.params.iter().map(|x| &x.name).collect();
+        let mut ok = self.var_only_no_deps(var);
+        if ok {
+            for g in &self.model.var_sets[vsi].group_filters {
+                let mut refs = crate::deps::var_refs(self.res_node(g.filter));
+                for f in crate::deps::filters_of(&self.model, self.dts, g.filter) {
+                    refs.extend(crate::deps::var_refs(self.res_node(f)));
+                }
+                if !refs.iter().all(|r| params.contains(r)) {
+                    ok = false;
+                }
+            }
+        }
+        self.no_deps.borrow_mut().insert((vsi, var), ok);
+        ok
+    }
+
+    pub fn var_only_no_deps(&self, var: ResourceId) -> bool {
+        let params: HashSet<&QName> = self.model.params.iter().map(|x| &x.name).collect();
+        self.var_refs_cached(var).iter().all(|r| params.contains(r))
+    }
+
+    pub fn var_refs_cached(&self, var: ResourceId) -> Rc<BTreeSet<QName>> {
+        if let Some(r) = self.res_refs.borrow().get(&var) {
+            return r.clone();
+        }
+        let r = Rc::new(crate::deps::var_res_refs(&self.model, self.dts, var));
+        self.res_refs.borrow_mut().insert(var, r.clone());
+        r
+    }
+
+    /// Starting facts for a fact variable: the facts of the concepts named by a static,
+    /// non-complemented concept-name filter (every fact otherwise), in document order.
+    fn initial_candidates(
+        &self,
+        groups: &[FilterArc],
+        farcs: &[FilterArc],
+        nils: bool,
+    ) -> Vec<usize> {
+        let mut names: Option<Vec<QName>> = None;
+        for arc in groups.iter().chain(farcs.iter()) {
+            if arc.complement {
+                continue;
+            }
+            let n = self.res_node(arc.filter);
+            if !n.is(crate::filters::NS_CF, "conceptName") {
+                continue;
+            }
+            let mut qs: Vec<QName> = Vec::new();
+            let mut is_static = true;
+            for c in n.elements() {
+                for q in c.elements() {
+                    if q.is(crate::filters::NS_CF, "qname") {
+                        match xp::resolve_qname(q, &q.string_value()) {
+                            Some(x) => qs.push(x),
+                            None => is_static = false,
+                        }
+                    } else {
+                        is_static = false;
+                    }
+                }
+            }
+            if !is_static {
+                continue;
+            }
+            names = Some(match names {
+                None => qs,
+                Some(prev) => prev.into_iter().filter(|q| qs.contains(q)).collect(),
+            });
+        }
+        let keep = |f: &usize| nils || !self.facts[*f].nil;
+        match names {
+            None => (0..self.facts.len()).filter(keep).collect(),
+            Some(qs) => {
+                let mut v: Vec<usize> = qs
+                    .iter()
+                    .filter_map(|q| self.by_concept.get(q))
+                    .flatten()
+                    .copied()
+                    .filter(keep)
+                    .collect();
+                v.sort();
+                v.dedup();
+                v
+            }
+        }
     }
 
     fn vb_tuple_only_uncovered_dim(&self, vb: &VB, facts: &[usize]) -> bool {
@@ -1096,6 +1413,11 @@ impl<'a> Proc<'a> {
             .collect();
         if self.evaluation_unnecessary(st, &this) {
             return Ok(());
+        }
+        for (s, m) in &this {
+            if let Some(m) = m {
+                st.seen.insert((*s, m.clone()));
+            }
         }
         st.evals.push(this);
         let vs = &self.model.var_sets[st.vsi];
@@ -1141,21 +1463,16 @@ impl<'a> Proc<'a> {
         }
         let non_none: Vec<&(usize, Option<Matchable>)> =
             this.iter().filter(|(_, m)| m.is_some()).collect();
-        let matching: Vec<&Vec<(usize, Option<Matchable>)>> = st.evals.iter().collect();
         // variables whose dependencies have fallen back here but not in a matching evaluation
         let mut dependent: HashSet<usize> = HashSet::new();
         for (slot, _) in &non_none {
             let Some(b) = st.bindings.iter().find(|b| b.slot == *slot) else {
                 continue;
             };
-            let refs = crate::deps::var_res_refs(&self.model, self.dts, b.res);
-            for r in refs {
-                if let Some(rb) = st.bindings.iter().find(|x| x.name == r) {
-                    if rb.fallback
-                        && matching
-                            .iter()
-                            .any(|m| m.iter().any(|(s, v)| *s == rb.slot && v.is_some()))
-                    {
+            let refs = self.var_refs_cached(b.res);
+            for r in refs.iter() {
+                if let Some(rb) = st.bindings.iter().find(|x| &x.name == r) {
+                    if rb.fallback && st.seen.iter().any(|(s, _)| *s == rb.slot) {
                         dependent.insert(*slot);
                     }
                 }
@@ -1165,7 +1482,14 @@ impl<'a> Proc<'a> {
             .into_iter()
             .filter(|(s, _)| !dependent.contains(s))
             .collect();
-        matching.iter().any(|m| {
+        // a value never bound before cannot repeat an evaluation
+        if cmp
+            .iter()
+            .any(|(s, v)| !st.seen.contains(&(*s, v.clone().unwrap())))
+        {
+            return false;
+        }
+        st.evals.iter().any(|m| {
             cmp.iter()
                 .all(|(s, v)| m.iter().any(|(s2, v2)| s2 == s && v2 == v))
         })
@@ -1192,6 +1516,55 @@ pub fn concept_atomic_type(dts: &Dts, concept: &QName) -> Option<AT> {
     let c = dts.concept(concept)?;
     let t = c.type_name.as_ref()?;
     type_atomic(dts, t)
+}
+
+/// For a type derived from a union (e.g. `xbrli:dateUnion`), the atomic type of the first
+/// member type that accepts `lexical`.
+pub fn union_member_atomic(dts: &Dts, ty: &QName, lexical: &str, depth: u32) -> Option<AT> {
+    if depth > 8 {
+        return None;
+    }
+    let mut cur = Some(ty.clone());
+    let mut guard = 0;
+    while let Some(t) = cur {
+        guard += 1;
+        if guard > 64 {
+            return None;
+        }
+        if let Some(td) = dts.schemas.types.get(&t) {
+            if td.derivation == crossfoot_core::xsd::Derivation::Union && td.doc != usize::MAX {
+                let doc = dts.schemas.doc(td.doc);
+                let n = doc.node(td.node);
+                let u = n.elements().find(|c| {
+                    &*c.name().ns == "http://www.w3.org/2001/XMLSchema" && c.local() == "union"
+                })?;
+                let mut members: Vec<QName> = Vec::new();
+                if let Some(m) = u.att("memberTypes") {
+                    for lex in m.split_whitespace() {
+                        if let Some(q) = xp::resolve_qname(u, lex) {
+                            members.push(q);
+                        }
+                    }
+                }
+                for st in u.elements() {
+                    if let Some(r) = st.elements().find(|c| c.local() == "restriction") {
+                        if let Some(q) = r.att("base").and_then(|b| xp::resolve_qname(r, b)) {
+                            members.push(q);
+                        }
+                    }
+                }
+                for m in members {
+                    if dts.schemas.validate_simple(&m, lexical, None).is_ok() {
+                        return type_atomic(dts, &m)
+                            .or_else(|| union_member_atomic(dts, &m, lexical, depth + 1));
+                    }
+                }
+                return None;
+            }
+        }
+        cur = dts.schemas.base_of(&t);
+    }
+    None
 }
 
 pub fn element_atomic_type(dts: &Dts, el: &QName) -> Option<AT> {

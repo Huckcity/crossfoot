@@ -163,11 +163,6 @@ pub fn var_res_refs(m: &Model, dts: &Dts, var: ResourceId) -> BTreeSet<QName> {
     out
 }
 
-pub fn var_has_no_deps(m: &Model, dts: &Dts, var: ResourceId) -> bool {
-    let params: HashSet<&QName> = m.params.iter().map(|x| &x.name).collect();
-    var_res_refs(m, dts, var).iter().all(|r| params.contains(r))
-}
-
 /// Evaluation order of a variable set's variables (indexes into `vs.vars`), Arelle's
 /// algorithm: repeatedly take, in arc order, every variable whose dependencies are ordered.
 pub fn order_vars(m: &Model, dts: &Dts, vs: &VarSet) -> Option<Vec<usize>> {

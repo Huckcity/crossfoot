@@ -31,15 +31,20 @@ pub fn cq(q: &XQ) -> QName {
 
 pub const NONE: u32 = u32::MAX;
 
-/// Copy a Crossfoot document into an XPath tree. Returns the tree and a map from Crossfoot
+/// Returns the tree and a map from Crossfoot
 /// node ids (elements and attributes are keyed by element id) to tree indexes.
-pub fn build_tree(doc: &cx::Document) -> (Rc<xt::Document>, Vec<u32>) {
+/// Copy a Crossfoot document into an XPath tree (see `build_tree`); `default_text` supplies schema default content for empty elements (the
+/// PSVI augments the data model with defaults).
+pub fn build_tree_with(
+    doc: &cx::Document,
+    default_text: &dyn Fn(cx::Node<'_>) -> Option<String>,
+) -> (Rc<xt::Document>, Vec<u32>) {
     let mut b = TreeBuilder::new();
     let mut map = vec![NONE; doc.len()];
     b.start_document();
     map[0] = 0;
     for c in doc.root().children() {
-        copy(&mut b, c, &mut map);
+        copy_node(&mut b, c, &mut map, default_text);
     }
     b.end_document();
     let d = b.finish();
@@ -48,7 +53,12 @@ pub fn build_tree(doc: &cx::Document) -> (Rc<xt::Document>, Vec<u32>) {
     (d, map)
 }
 
-fn copy(b: &mut TreeBuilder, n: cx::Node<'_>, map: &mut Vec<u32>) {
+pub fn copy_node(
+    b: &mut TreeBuilder,
+    n: cx::Node<'_>,
+    map: &mut Vec<u32>,
+    default_text: &dyn Fn(cx::Node<'_>) -> Option<String>,
+) {
     match n.kind() {
         NodeKind::Element => {
             let decls: Vec<(Rc<str>, Rc<str>)> = n
@@ -61,8 +71,15 @@ fn copy(b: &mut TreeBuilder, n: cx::Node<'_>, map: &mut Vec<u32>) {
             for a in n.attributes() {
                 let _ = b.attribute(xq(&a.name), Rc::from(&*a.value));
             }
+            let mut any = false;
             for c in n.children() {
-                copy(b, c, map);
+                any = true;
+                copy_node(b, c, map, default_text);
+            }
+            if !any {
+                if let Some(t) = default_text(n) {
+                    b.text(&t);
+                }
             }
             b.end_element();
         }

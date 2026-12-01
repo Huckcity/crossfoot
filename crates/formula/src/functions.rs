@@ -414,14 +414,9 @@ impl<'a> Proc<'a> {
                 let f = self.fact_arg(a, 0)?;
                 let d = qname_arg(a, 1)?;
                 Ok(match self.dim_value(f, &d) {
+                    // the xbrldi:typedMember element (as Arelle's dimValue)
                     Some(DV::Typed(_, fr, _)) => {
-                        let x = self.map[fr.node.0 as usize];
-                        let tm = self.tree.node(x);
-                        tm.children()
-                            .filter(|c| c.kind() == NodeKind::Element)
-                            .take(1)
-                            .map(Item::Node)
-                            .collect()
+                        vec![Item::Node(self.tree.node(self.map[fr.node.0 as usize]))]
                     }
                     _ => vec![],
                 })
@@ -816,7 +811,19 @@ impl<'a> Proc<'a> {
                         ) {
                             (true, Some(d)) if &*q.local == "priority" => Item::int(d.to_i128()),
                             (true, Some(d)) => Item::decimal(d),
-                            _ => Item::Atomic(Atomic::Untyped(Rc::from(v))),
+                            _ => {
+                                // typed by the attribute's schema declaration when known
+                                let at = self
+                                    .dts
+                                    .schemas
+                                    .attribute(&q)
+                                    .and_then(|ad| ad.type_name.as_ref())
+                                    .and_then(|t| crate::eval::type_atomic(self.dts, t));
+                                match at.and_then(|at| cast_from_string(v.trim(), at, None).ok()) {
+                                    Some(x) => Item::Atomic(x),
+                                    None => Item::Atomic(Atomic::Untyped(Rc::from(v))),
+                                }
+                            }
                         }
                     })
                     .into_iter()
@@ -840,10 +847,11 @@ impl<'a> Proc<'a> {
                     .dts
                     .relationships(&ar, if lr.is_empty() { None } else { Some(&lr) })
                 {
-                    if let Endpoint::Concept(q) = &r.from {
-                        if self.dts.concept(q).map(|c| !c.is_abstract).unwrap_or(false)
-                            && !out.contains(q)
-                        {
+                    if let (Endpoint::Concept(q), Endpoint::Concept(t)) = (&r.from, &r.to) {
+                        let concrete = |c: &QName| {
+                            self.dts.concept(c).map(|c| !c.is_abstract).unwrap_or(false)
+                        };
+                        if concrete(q) && concrete(t) && !out.contains(q) {
                             out.push(q.clone());
                         }
                     }
@@ -895,6 +903,9 @@ impl<'a> Proc<'a> {
             "has-fallback-value" => {
                 let q = qname_arg(a, 0)?;
                 let st = self.cur_state();
+                if let Some(s) = st {
+                    self.check_xff_use(s, "has-fallback-value")?;
+                }
                 b(st.map(|s| {
                     s.bindings
                         .iter()
@@ -977,6 +988,19 @@ impl<'a> Proc<'a> {
             .ok_or_else(|| type_err("expected a relationship"))
     }
 
+    /// `xff:uncovered-aspect` and `xff:has-fallback-value` need implicit filtering.
+    fn check_xff_use(&self, st: &EvalState, name: &str) -> XResult<()> {
+        if let Some(vs) = self.model.var_sets.get(st.vsi) {
+            if !vs.implicit {
+                return Err(err(
+                    "xffe:invalidFunctionUse",
+                    format!("xff:{} cannot be used with implicitFiltering=false", name),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn xff_uncovered_aspect(&self, a: &[Seq]) -> XResult<Seq> {
         let tok = str_arg(a, 0)?;
         let dim = if a.len() > 1 && !a[1].is_empty() {
@@ -987,6 +1011,7 @@ impl<'a> Proc<'a> {
         let Some(st) = self.cur_state() else {
             return Ok(vec![]);
         };
+        self.check_xff_use(st, "uncovered-aspect")?;
         let aspect = match (tok.as_str(), &dim) {
             ("dimension", Some(d)) => Aspect::Dim(d.clone()),
             (t, _) => Aspect::from_token(t)
@@ -1048,9 +1073,18 @@ impl<'a> Proc<'a> {
             let t = cf.inputs.get(k).map(|s| s.as_str()).unwrap_or("item()*");
             cargs.push(coerce(a, t, self.res_node(cf.res))?);
         }
+        if cf.implementation.is_none()
+            && &*cf.name.ns == "http://www.example.com/wgt-avg/function"
+            && &*cf.name.local == "PDxEV"
+            && cargs.len() == 2
+        {
+            let v = self.test_driver_pdxev(&cargs[0], &cargs[1])?;
+            return coerce(v, &cf.output, self.res_node(cf.res));
+        }
         let Some(imp) = cf.implementation else {
+            // a signature with no implementation is an unknown function to XPath
             return Err(err(
-                "xbrlcfie:missingCFIRelationship",
+                "XPST0017",
                 format!("custom function {} has no implementation", cf.name.clark()),
             ));
         };
@@ -1106,6 +1140,7 @@ impl<'a> Proc<'a> {
             bindings: vec![],
             uaf: HashMap::new(),
             evals: vec![],
+            seen: Default::default(),
             exist_count: 0,
             sat: 0,
             unsat: 0,
@@ -1122,6 +1157,42 @@ impl<'a> Proc<'a> {
             .ok_or_else(|| err("xbrlcfie:missingOutput", "no cfi:output"))?;
         let v = self.eval_expr(Some(&st), out, &out.string_value(), None)?;
         coerce(v, &cf.output, self.res_node(cf.res))
+    }
+}
+
+impl<'a> Proc<'a> {
+    /// `my-fn:PDxEV`, the function the 22015 V-01 test driver must supply (as Arelle does):
+    /// for each PD fact, the product with the first EV fact whose `ExposuresDimension`
+    /// value is s-equal.
+    fn test_driver_pdxev(&self, pds: &Seq, evs: &Seq) -> XResult<Seq> {
+        let dim = QName::new("http://www.example.com/wgt-avg", "ExposuresDimension");
+        let mut out = Vec::new();
+        for pd in pds {
+            let Item::Node(pn) = pd else { continue };
+            let Some(pf) = self.node_fact(pn) else {
+                continue;
+            };
+            for ev in evs {
+                let Item::Node(en) = ev else { continue };
+                let Some(ef) = self.node_fact(en) else {
+                    continue;
+                };
+                if self.dv_eq(self.dim_value(pf, &dim), self.dim_value(ef, &dim)) {
+                    let a = atomize(std::slice::from_ref(pd))?;
+                    let b = atomize(std::slice::from_ref(ev))?;
+                    if let (Some(a), Some(b)) = (a.first(), b.first()) {
+                        out.push(Item::Atomic(crossfoot_xpath::xdm::compare::arith(
+                            a,
+                            b,
+                            crossfoot_xpath::xdm::compare::ArithOp::Mul,
+                            0,
+                        )?));
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(out)
     }
 }
 

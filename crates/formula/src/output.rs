@@ -879,6 +879,26 @@ impl<'a> Proc<'a> {
             return Ok(None);
         }
         let concept = concept.unwrap();
+        // the output must be XBRL-valid: the period must suit the concept's period type
+        if let Some(pt) = self.dts.concept(&concept).and_then(|c| c.period_type) {
+            let ok = match (&period, pt) {
+                (OutPeriod::Instant(_), crossfoot_core::PeriodType::Instant) => true,
+                (_, crossfoot_core::PeriodType::Duration) => {
+                    !matches!(period, OutPeriod::Instant(_))
+                }
+                _ => false,
+            };
+            if !ok {
+                self.error(
+                    "xbrl.4.7.2:contextPeriodType",
+                    format!(
+                        "formula {}: output fact {} has a period that does not match its period type",
+                        self.res_label(vs.res),
+                        concept.clark()
+                    ),
+                );
+            }
+        }
         // value
         let vexpr = fnode.att("value").unwrap_or("()");
         let v = self.eval_expr(Some(st), fnode, vexpr, None)?;
@@ -915,12 +935,12 @@ impl<'a> Proc<'a> {
             let mut precision: Option<f64> = None;
             if numeric && !is_fraction {
                 if let Some(a) = self.rule_prog_atomic(st, fnode, &rules, &RK::Decimals)? {
-                    let d = a.to_f64();
+                    let d = acc_f64(&a);
                     decimals = Some(d);
                     of.decimals = Some(fmt_acc(d));
                 } else {
                     let p = match self.rule_prog_atomic(st, fnode, &rules, &RK::Precision)? {
-                        Some(a) => a.to_f64(),
+                        Some(a) => acc_f64(&a),
                         None => 0.0,
                     };
                     precision = Some(p);
@@ -1090,6 +1110,7 @@ impl<'a> Proc<'a> {
             bindings: vec![],
             uaf: HashMap::new(),
             evals: vec![],
+            seen: Default::default(),
             exist_count: 0,
             sat: 0,
             unsat: 0,
@@ -1175,6 +1196,14 @@ impl<'a> Proc<'a> {
             }
         }
         true
+    }
+}
+
+/// A decimals/precision rule value: a number, or the string 'INF'.
+fn acc_f64(a: &Atomic) -> f64 {
+    match a {
+        Atomic::String(s, _) | Atomic::Untyped(s) if s.trim() == "INF" => f64::INFINITY,
+        _ => a.to_f64(),
     }
 }
 

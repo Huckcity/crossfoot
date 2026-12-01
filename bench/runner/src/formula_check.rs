@@ -20,6 +20,7 @@ pub fn check(
     loaded: &Loaded,
     result_xml: &str,
     testcase_dir: &std::path::Path,
+    parameters: &[(String, String, String)],
 ) -> Option<(bool, String)> {
     let doc = crossfoot_core::xml::parse_str("result.xml", result_xml).ok()?;
     let root = doc.document_element()?;
@@ -49,13 +50,45 @@ pub fn check(
             _ => {}
         }
     }
-    if counts.is_empty() && expected_instance.is_none() {
+    let debug = std::env::var("CROSSFOOT_FORMULA_DEBUG").ok().filter(|v| {
+        loaded
+            .instances
+            .first()
+            .and_then(|i| i.docs.first())
+            .map(|d| d.uri.contains(v.as_str()))
+            .unwrap_or(false)
+    });
+    if counts.is_empty() && expected_instance.is_none() && debug.is_none() {
         return None;
     }
     let result = match loaded.instances.first() {
-        Some(inst) => crossfoot_formula::run(&loaded.dts, inst, &Default::default()),
+        Some(inst) => crossfoot_formula::run(
+            &loaded.dts,
+            inst,
+            &crossfoot_formula::FormulaOptions::with_typed_parameters(parameters),
+        ),
         None => crossfoot_formula::FormulaResult::default(),
     };
+    if debug.is_some() {
+        if let Some(d) = loaded.instances.first().and_then(|i| i.docs.first()) {
+            eprintln!("== {}", d.uri);
+        }
+        for d in &result.diags {
+            eprintln!("  diag {}", d);
+        }
+        for a in &result.assertions {
+            eprintln!(
+                "  assertion {} {:?} {}/{} {:?}",
+                a.assertion, a.id, a.satisfied, a.not_satisfied, a.messages
+            );
+        }
+        if let Some(o) = &result.output_instance {
+            eprintln!("{}", o);
+        }
+    }
+    if counts.is_empty() && expected_instance.is_none() {
+        return None;
+    }
     let mut notes: Vec<String> = Vec::new();
     for (id, s, n) in &counts {
         let (gs, gn) = result
@@ -75,16 +108,18 @@ pub fn check(
         }
     }
     if let Some(exp) = expected_instance {
-        let el = engine.load(&[exp]);
+        let mut el = engine.load(&[exp]);
         let mut want: Vec<CanonFact> = Vec::new();
-        for inst in &el.instances {
+        for inst in el.instances.iter_mut() {
+            resolve_typed_qnames(inst, &loaded.dts);
             want.extend(canonical::dump(&el.dts, inst));
         }
         let mut got: Vec<CanonFact> = Vec::new();
         if let Some(xml) = &result.output_instance {
             match crossfoot_core::xml::parse_str("output.xml", xml) {
                 Ok(d) => {
-                    let (inst, _) = crossfoot_instance::load_instance(Arc::new(d), &loaded.dts);
+                    let (mut inst, _) = crossfoot_instance::load_instance(Arc::new(d), &loaded.dts);
+                    resolve_typed_qnames(&mut inst, &loaded.dts);
                     got = canonical::dump(&loaded.dts, &inst);
                 }
                 Err(e) => notes.push(format!("output instance not well-formed: {}", e.message)),
@@ -127,6 +162,64 @@ pub fn check(
         Some((true, String::new()))
     } else {
         Some((false, notes.join("; ")))
+    }
+}
+
+/// Typed dimension values compare by value: QName-valued text (`a:Earth`) as its expanded
+/// name, whatever prefix each document uses, and numeric-typed text as its number (as
+/// Arelle's instance comparison does with typed values).
+const XS: &str = "http://www.w3.org/2001/XMLSchema";
+
+fn resolve_typed_qnames(inst: &mut crossfoot_core::Instance, dts: &crossfoot_core::Dts) {
+    let numeric = |el: &crossfoot_core::QName| {
+        dts.schemas
+            .element(el)
+            .and_then(|e| e.type_name.as_ref())
+            .and_then(|t| dts.schemas.builtin_ancestor(t))
+            .map(|b| {
+                dts.schemas
+                    .derives_from(&b, &crossfoot_core::QName::new(XS, "decimal"))
+                    || matches!(&*b.local, "float" | "double")
+            })
+            .unwrap_or(false)
+    };
+    let docs = inst.docs.clone();
+    for c in inst.contexts.values_mut() {
+        for d in c.dims.iter_mut() {
+            if let crossfoot_core::DimValue::Typed {
+                value, canonical, ..
+            } = d
+            {
+                let Some(doc) = docs.get(value.doc as usize) else {
+                    continue;
+                };
+                let Some(child) = doc.node(value.node).elements().next() else {
+                    continue;
+                };
+                let mut out = String::new();
+                for t in child.descendants() {
+                    if let (Some(text), Some(p)) = (t.text(), t.parent_element()) {
+                        let s = text.trim();
+                        if numeric(p.name()) {
+                            if let Ok(v) = s.parse::<f64>() {
+                                out.push_str(&format!("{}", v));
+                                continue;
+                            }
+                        }
+                        match s.split_once(':') {
+                            Some((pre, local)) if !s.contains(' ') => {
+                                match p.lookup_namespace(pre) {
+                                    Some(ns) => out.push_str(&format!("{{{}}}{}", ns, local)),
+                                    None => out.push_str(s),
+                                }
+                            }
+                            _ => out.push_str(s),
+                        }
+                    }
+                }
+                *canonical = out;
+            }
+        }
     }
 }
 

@@ -706,7 +706,11 @@ fn node_name(n: NodeRef) -> XResult<Seq> {
 
 fn nilled(n: &NodeRef) -> XResult<Seq> {
     if n.kind() == NodeKind::Element {
-        b(false)
+        let nil = n
+            .attribute("http://www.w3.org/2001/XMLSchema-instance", "nil")
+            .map(|a| matches!(a.value().trim(), "true" | "1"))
+            .unwrap_or(false);
+        b(nil)
     } else {
         none()
     }

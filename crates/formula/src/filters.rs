@@ -297,7 +297,7 @@ impl<'a> Proc<'a> {
             .and_then(|b| b.fact)
     }
 
-    fn apply_filter(
+    pub(crate) fn apply_filter(
         &self,
         st: &EvalState,
         vb: &mut VB,
@@ -332,7 +332,8 @@ impl<'a> Proc<'a> {
             return Ok(r);
         }
         if ns == NS_ACF {
-            return Ok(if cmpl { vec![] } else { facts.to_vec() });
+            // aspect cover filters only cover; complement has no effect (61000 V-20)
+            return Ok(facts.to_vec());
         }
         if ns == NS_DF && local == "explicitDimension" {
             return self.explicit_dim_filter(st, n, facts, cmpl);
@@ -725,12 +726,23 @@ impl<'a> Proc<'a> {
                     else {
                         return Ok(false);
                     };
-                    let Some(of) = self.bound_fact(st, &var) else {
+                    // the location is evaluated on the candidate fact; it matches when the
+                    // result contains the variable's fact(s)
+                    let Some(b) = st
+                        .bindings
+                        .iter()
+                        .rev()
+                        .find(|b| b.name == var && b.kind == VKind::Fact && !b.fallback)
+                    else {
                         return Ok(false);
                     };
+                    let targets: Vec<u32> = b.seq.iter().map(|f| self.facts[*f].x).collect();
+                    if targets.is_empty() {
+                        return Ok(false);
+                    }
                     let loc = n.att("location").unwrap_or(".");
-                    let r = self.eval_expr(Some(st), n, loc, Some(self.fact_item(of)))?;
-                    Ok(r.iter().any(|i| matches!(i, Item::Node(x) if x.idx == fi.x && std::rc::Rc::ptr_eq(&x.doc, &self.tree))))
+                    let r = self.eval_expr(Some(st), n, loc, item())?;
+                    Ok(r.iter().any(|i| matches!(i, Item::Node(x) if targets.contains(&x.idx) && std::rc::Rc::ptr_eq(&x.doc, &self.tree))))
                 }
                 _ => Ok(false),
             },

@@ -88,4 +88,47 @@ mod tests {
         assert!(names.contains(&"a".to_string()) && names.contains(&"b".to_string()));
         assert!(!names.contains(&"i".to_string()));
     }
+
+    fn doc_item(xml: &str) -> (Rc<super::xml::tree::Document>, Item) {
+        let opts = super::xml::parser::ParseOptions {
+            namespaces: true,
+            ..Default::default()
+        };
+        let d = super::xml::parser::parse_document(xml, &opts).unwrap();
+        let el = d
+            .root()
+            .children()
+            .find(|c| c.kind() == super::xml::tree::NodeKind::Element)
+            .unwrap();
+        (d, Item::Node(el))
+    }
+
+    #[test]
+    fn annotations_drive_element_tests_nilled_and_atomization() {
+        use super::xdm::atomic::AT;
+        let (d, root) = doc_item(
+            r#"<r xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><a>5</a><b xsi:nil="true"/><t><a>1</a></t></r>"#,
+        );
+        let idx = |name: &str| {
+            d.nodes
+                .iter()
+                .position(|n| n.name.as_ref().map(|q| &*q.local == name).unwrap_or(false))
+                .unwrap() as u32
+        };
+        d.types.borrow_mut().insert(idx("a"), AT::Integer);
+        d.types.borrow_mut().insert(idx("b"), AT::Decimal);
+        d.types.borrow_mut().insert(idx("t"), AT::AnyType);
+        let ev = |e: &str| super::xpath::evaluate(e, Some(root.clone()));
+        let s = |e: &str| match &ev(e).unwrap()[0] {
+            Item::Atomic(a) => a.to_string_owned(),
+            _ => panic!("not atomic"),
+        };
+        assert_eq!(s("a[1] instance of element(a, xs:integer)"), "true");
+        assert_eq!(s("a[1] instance of element(a, xs:decimal)"), "true");
+        assert_eq!(s("a[1] instance of element(a, xs:string)"), "false");
+        assert_eq!(s("nilled(b)"), "true");
+        assert_eq!(s("count(data(b))"), "0");
+        assert_eq!(s("a[1] + 1"), "6");
+        assert_eq!(ev("data(t)").unwrap_err().code.local.as_ref(), "FOTY0012");
+    }
 }

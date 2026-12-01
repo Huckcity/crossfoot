@@ -87,6 +87,9 @@ pub struct Model {
     pub custom_fns: Vec<CustomFn>,
     /// consistency assertion → formulas
     pub consistency: Vec<(ResourceId, Vec<ResourceId>)>,
+    /// Outgoing relationships by (source resource, arcrole), built once: evaluation asks for
+    /// a variable's filters on every binding.
+    out_arcs: HashMap<(ResourceId, String), Vec<(crossfoot_core::Decimal, RelId, ResourceId)>>,
 }
 
 pub fn is_formula_ns(ns: &str) -> bool {
@@ -116,7 +119,20 @@ impl Model {
             params: vec![],
             custom_fns: vec![],
             consistency: vec![],
+            out_arcs: HashMap::new(),
         };
+        for (k, rels) in dts.networks.iter() {
+            for &rid in rels {
+                let r = &dts.arcs[rid.0 as usize];
+                let (Some(f), Some(t)) = (m.endpoint_res(&r.from), m.endpoint_res(&r.to)) else {
+                    continue;
+                };
+                m.out_arcs
+                    .entry((f, k.arcrole.to_string()))
+                    .or_default()
+                    .push((r.order.clone(), rid, t));
+            }
+        }
         for (i, r) in dts.resources.iter().enumerate() {
             let rid = ResourceId(i as u32);
             let node = dts.resource_node(rid);
@@ -151,9 +167,11 @@ impl Model {
                     preconditions: vec![],
                 });
             } else if el.is(NS_VARIABLE, "parameter") {
+                // parameter names are ordinary QNames: an unprefixed name takes the default
+                // namespace (conformance 22020 V-06)
                 let name = node
                     .att("name")
-                    .and_then(|n| xp::resolve_qname_nodefault(node, n))
+                    .and_then(|n| xp::resolve_qname(node, n))
                     .unwrap_or_else(|| QName::new("", ""));
                 m.params.push(Param {
                     res: rid,
@@ -197,6 +215,14 @@ impl Model {
             let Some(&vi) = vs_index.get(&f) else {
                 continue;
             };
+            // only arcs to variables and parameters define variables (21291 V-01)
+            let te = &dts.resource(t).element;
+            if !(te.is(NS_VARIABLE, "factVariable")
+                || te.is(NS_VARIABLE, "generalVariable")
+                || te.is(NS_VARIABLE, "parameter"))
+            {
+                continue;
+            }
             let arc = dts.arc_node(rid);
             let name = arc
                 .att("name")
@@ -269,39 +295,31 @@ impl Model {
     }
 
     pub fn arcs_from(&self, dts: &Dts, from: ResourceId, arcrole: &str) -> Vec<FilterArc> {
-        let mut v: Vec<(crossfoot_core::Decimal, FilterArc)> = Vec::new();
-        for (rid, r) in dts.relationships(arcrole, None) {
-            if self.endpoint_res(&r.from) != Some(from) {
-                continue;
-            }
-            let Some(t) = self.endpoint_res(&r.to) else {
-                continue;
-            };
-            let arc = dts.arc_node(rid);
-            let complement = arc
-                .att("complement")
-                .map(|v| v.trim() == "true")
-                .unwrap_or(false);
-            let cover = arc
-                .att("cover")
-                .map(|v| v.trim() == "true")
-                .unwrap_or(false);
-            v.push((
-                r.order.clone(),
+        let Some(v) = self.out_arcs.get(&(from, arcrole.to_string())) else {
+            return Vec::new();
+        };
+        v.iter()
+            .map(|(_, rid, t)| {
+                let arc = dts.arc_node(*rid);
                 FilterArc {
-                    filter: t,
-                    complement,
-                    cover,
-                },
-            ));
-        }
-        v.into_iter().map(|x| x.1).collect()
+                    filter: *t,
+                    complement: arc
+                        .att("complement")
+                        .map(|v| v.trim() == "true")
+                        .unwrap_or(false),
+                    cover: arc
+                        .att("cover")
+                        .map(|v| v.trim() == "true")
+                        .unwrap_or(false),
+                }
+            })
+            .collect()
     }
 
-    pub fn targets(&self, dts: &Dts, from: ResourceId, arcrole: &str) -> Vec<ResourceId> {
-        dts.relationships(arcrole, None)
-            .filter(|(_, r)| self.endpoint_res(&r.from) == Some(from))
-            .filter_map(|(_, r)| self.endpoint_res(&r.to))
-            .collect()
+    pub fn targets(&self, _dts: &Dts, from: ResourceId, arcrole: &str) -> Vec<ResourceId> {
+        self.out_arcs
+            .get(&(from, arcrole.to_string()))
+            .map(|v| v.iter().map(|x| x.2).collect())
+            .unwrap_or_default()
     }
 }

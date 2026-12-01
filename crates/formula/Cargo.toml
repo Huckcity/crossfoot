@@ -12,3 +12,6 @@ serde.workspace = true
 crossfoot-xpath.workspace = true
 indexmap.workspace = true
 regex.workspace = true
+
+[dev-dependencies]
+crossfoot.workspace = true
