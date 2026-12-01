@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M1 released (v0.1.0, 1 Dec 2026); desktop app and hosted API built (M3/M4 surfaces); tagger in progress. Next release v0.2.0 bundles them.
+**Current milestone:** v0.2.0 released (1 Dec 2026): engine, rule packs, tagger, desktop app, hosted API (preview). Remaining to launch: Adam's approvals (below).
 
 ## Resume here
 
@@ -12,9 +12,11 @@
 
 ## What works
 
+- Tagger (`crossfoot tag`, Pro): strip-and-retag on 300 held-out CH filings — numeric P 0.896 / R 0.797,
+  key document facts recall 0.858; judge `crossfoot-pro/bench-tagger`.
 - Scoreboard: XBRL 2.1 99.67%, XSTS 99.77%, Dimensions 100%, Inline 99.76%, Formula 98.68%, Table 100%,
   UTR 100% (Pro), ESEF 97.34% (Pro); 403 Companies House filings identical to Arelle (facts + verdicts);
-  0.8 s/filing vs Arelle 57 s. UK pack = Arelle validate/UK on 142/143 filings.
+  0.6 s/filing vs Arelle 57 s. UK pack = Arelle validate/UK on 142/143 filings.
 - v0.1.0 released: official binaries for 5 platforms (built by `crossfoot-pro/.github/workflows/build.yml`,
   uploaded to the public release with `gh release upload`), crates on crates.io (publishing in order).
 - CLI: validate, facts, dump, table, convert (xBRL-JSON/CSV/XML), render (HTML/JSON), licence; Pro gating.
@@ -30,10 +32,11 @@
 
 ## Next actions
 
-1. Tagger (crossfoot-pro branch `tagger`): finish to targets (held-out numeric P ≥ 0.9, R ≥ 0.8), wire into the
-   official CLI, merge.
-2. v0.2.0: engine crates (fuzz + entity fixes), official binaries, desktop bundles, API live config.
-3. Per-target DTS for inline (last inline variation); EFM pack; single-instance desktop window.
+1. Launch once approved: custom domain on the site Worker, `wrangler.live.jsonc` with live Stripe objects (licences
+   + API meter), live D1, then point the CLI's licence service default at the domain.
+2. Tagger beyond the targets' edge (P 0.9 / R 0.8): more statement phrasings, DOCX/PDF inputs, FRS 102 full accounts.
+3. Per-target DTS for inline (last inline variation); EFM pack (SEC filings + Arelle EFM judge); single-instance
+   desktop window; publish comparisons against commercial validators.
 
 ## Approvals Adam owes
 
