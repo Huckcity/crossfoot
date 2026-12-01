@@ -14,6 +14,32 @@ fn load_body(body: &str) -> InlineSet {
 }
 
 #[test]
+fn list_and_row_content_models_are_checked() {
+    // <ol> directly inside <ol> (an ESEF filing; Arelle: lxml SCHEMAV_ELEMENT_CONTENT)
+    let s = load_body(r#"<ol><li>a</li><ol><li>b</li></ol></ol><ul></ul>"#);
+    let c = codes(&s);
+    assert!(
+        c.iter().any(|x| x.ends_with("cvc-complex-type_2_4_a")),
+        "{:?}",
+        c
+    );
+    assert!(
+        c.iter().any(|x| x.ends_with("cvc-complex-type_2_4_b")),
+        "{:?}",
+        c
+    );
+    let ok = load_body(
+        r#"<ol><li>a<ol><li>b</li></ol></li></ol><dl><dt>x</dt><dd>y</dd></dl><table><tr><th>h</th><td>d</td></tr></table>"#,
+    );
+    let c = codes(&ok);
+    assert!(
+        !c.iter().any(|x| x.contains("cvc-complex-type_2_4")),
+        "{:?}",
+        c
+    );
+}
+
+#[test]
 fn xhtml_attributes_outside_the_schema_are_reported() {
     // ESEF filings carry tool attributes such as <span x-id="..."> (Arelle: lxml cvc 3.2.1)
     let s = load_body(

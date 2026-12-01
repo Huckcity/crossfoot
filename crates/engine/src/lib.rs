@@ -197,6 +197,12 @@ impl Engine {
                     format!("{} uses '\\' as a file separator", e),
                 ));
             }
+            if let Some(tp) = added
+                .iter()
+                .find(|u| u.ends_with("/META-INF/taxonomyPackage.xml"))
+            {
+                diags.extend(self.check_package_metadata(&overlay, tp));
+            }
             let reports = package_reports(&added);
             if !reports.is_empty() {
                 docs.extend(reports);
@@ -545,6 +551,59 @@ impl Engine {
             out.extend(self.validate(&sub, opts));
         }
         out
+    }
+
+    /// A package's `META-INF/taxonomyPackage.xml` must be valid against the Taxonomy Packages
+    /// 1.0 schema (`tpe:invalidMetaDataFile`; seen on an ESEF filing with an empty
+    /// `publisherCountry`). Skipped when the schema cannot be loaded (offline, no cache).
+    fn check_package_metadata(&self, resolver: &dyn Resolver, uri: &str) -> Vec<Diagnostic> {
+        const TP_NS: &str = "http://xbrl.org/2016/taxonomy-package";
+        const TP_XSD: &str = "http://www.xbrl.org/2016/taxonomy-package.xsd";
+        let bad = |msg: String| vec![Diagnostic::error("tpe:invalidMetaDataFile", msg)];
+        let doc = match resolver
+            .fetch(uri)
+            .ok()
+            .map(|b| crossfoot_core::xml::parse(uri, &b, &Default::default()))
+        {
+            Some(Ok(d)) => d,
+            Some(Err(e)) => return bad(format!("{} is not well-formed XML: {}", uri, e.message)),
+            None => return vec![],
+        };
+        let Some(root) = doc.document_element() else {
+            return vec![];
+        };
+        if root.ns() != TP_NS {
+            // other (draft) taxonomy package namespaces are not checked
+            return vec![];
+        }
+        let Ok(xsd) = self.cache.get_or_parse(TP_XSD, resolver) else {
+            return vec![];
+        };
+        let mut set = crossfoot_core::xsd::SchemaSet::new();
+        let _ = set.add_schema(xsd);
+        for xml_xsd in [
+            "http://www.w3.org/2001/03/xml.xsd",
+            "http://www.w3.org/2001/xml.xsd",
+        ] {
+            if let Ok(d) = self.cache.get_or_parse(xml_xsd, resolver) {
+                let _ = set.add_schema(d);
+                break;
+            }
+        }
+        if !set.compile().is_empty() {
+            return vec![];
+        }
+        set.validate_element(root, None)
+            .into_iter()
+            .map(|e| {
+                Diagnostic::error("tpe:invalidMetaDataFile", format!("{}: {}", uri, e.message))
+                    .at_loc(Some(crossfoot_core::Location {
+                        uri: uri.into(),
+                        line: e.line,
+                        col: e.col,
+                    }))
+            })
+            .collect()
     }
 
     /// `xsi:schemaLocation` hints on an instance or inline document's root element must be
@@ -963,6 +1022,34 @@ mod tests {
             .filter(|x| x.code.ends_with(":invalidArchiveFormat"))
             .map(|x| x.code.to_string())
             .collect()
+    }
+
+    #[test]
+    fn invalid_taxonomy_package_metadata_is_reported() {
+        use std::io::Write;
+        // the Taxonomy Packages schema is one of the standard schemas built into the resolver
+        let d = tmpdir("tp-meta");
+        let codes = |country: &str| -> usize {
+            let f = d.join(format!("p{}.zip", country.len()));
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&f).unwrap());
+            let o = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            z.start_file("p/META-INF/taxonomyPackage.xml", o).unwrap();
+            write!(z, "<taxonomyPackage xmlns=\"http://xbrl.org/2016/taxonomy-package\" xml:lang=\"en\"><identifier>http://example.com/p</identifier><name>p</name><publisherCountry>{}</publisherCountry></taxonomyPackage>", country).unwrap();
+            z.start_file("p/reports/r.html", o).unwrap();
+            z.write_all(b"<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:ix=\"http://www.xbrl.org/2013/inlineXBRL\"><head><title>t</title></head><body><div style=\"display:none\"><ix:header/></div></body></html>").unwrap();
+            z.finish().unwrap();
+            let engine = Engine::new(Arc::new(default_resolver(&[])));
+            let loaded = engine.load(&[path_or_uri(&f.to_string_lossy())]);
+            engine
+                .validate(&loaded, &ValidateOptions::default())
+                .iter()
+                .filter(|x| &*x.code == "tpe:invalidMetaDataFile")
+                .inspect(|x| eprintln!("{}", x.message))
+                .count()
+        };
+        assert_eq!(codes(""), 1);
+        assert_eq!(codes("GB"), 0);
     }
 
     #[test]

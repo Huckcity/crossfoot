@@ -774,6 +774,45 @@ fn check_xhtml_element(n: Node<'_>, diags: &mut Vec<Diagnostic>) {
             n,
         ));
     }
+    // element-only XHTML 1.1 content models that filings break: lists hold only list items
+    // and table rows only cells (`<ol><ol>` seen in an ESEF filing; Arelle reports
+    // lxml SCHEMAV_ELEMENT_CONTENT)
+    let only: &[&str] = match n.local() {
+        "ol" | "ul" => &["li"],
+        "dl" => &["dt", "dd"],
+        "tr" => &["th", "td"],
+        _ => &[],
+    };
+    if !only.is_empty() {
+        let mut any = false;
+        for c in n.elements() {
+            any = true;
+            if !(c.ns() == ns::XHTML && only.contains(&c.local())) {
+                diags.push(err(
+                    CVC_2_4_A,
+                    format!(
+                        "{} is not expected in {}; expected {}",
+                        name_of(c),
+                        name_of(n),
+                        only.join(" or ")
+                    ),
+                    c,
+                ));
+                break;
+            }
+        }
+        if !any {
+            diags.push(err(
+                CVC_2_4_B,
+                format!(
+                    "{} is incomplete: it needs at least one {}",
+                    name_of(n),
+                    only.join(" or ")
+                ),
+                n,
+            ));
+        }
+    }
     // (`a name` and `meta charset` are covered by the attribute table above)
     if n.local() == "meta" && n.att("content").is_none() {
         diags.push(err(

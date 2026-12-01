@@ -770,7 +770,11 @@ pub fn resolve_uri(base: &str, reference: &str) -> String {
             }
         }
     };
-    format!("{}{}", prefix, remove_dots(&joined))
+    format!(
+        "{}{}",
+        prefix,
+        remove_dots(&collapse_slashes(prefix, &joined))
+    )
 }
 
 fn strip_fragment(s: &str) -> &str {
@@ -814,7 +818,31 @@ fn split_authority(s: &str) -> (&str, &str) {
 
 fn remove_dot_segments_uri(s: &str) -> String {
     let (prefix, path) = split_authority(s);
-    format!("{}{}", prefix, remove_dots(path))
+    format!("{}{}", prefix, remove_dots(&collapse_slashes(prefix, path)))
+}
+
+/// Empty path segments in http(s) URIs (`.../2021-03-24//full_ifrs/...`, written by some
+/// ESEF tools in locator hrefs) name the same taxonomy document as the single-slash form,
+/// as Arelle treats them; without this the schema is loaded twice and its elements are
+/// "declared more than once". The query and fragment are left alone.
+fn collapse_slashes<'a>(prefix: &str, path: &'a str) -> std::borrow::Cow<'a, str> {
+    let end = path.find(['?', '#']).unwrap_or(path.len());
+    if !(prefix.starts_with("http://") || prefix.starts_with("https://"))
+        || !path[..end].contains("//")
+    {
+        return std::borrow::Cow::Borrowed(path);
+    }
+    let mut out = String::with_capacity(path.len());
+    let mut prev_slash = false;
+    for c in path[..end].chars() {
+        if c == '/' && prev_slash {
+            continue;
+        }
+        prev_slash = c == '/';
+        out.push(c);
+    }
+    out.push_str(&path[end..]);
+    std::borrow::Cow::Owned(out)
 }
 
 fn remove_dots(path: &str) -> String {
@@ -868,6 +896,30 @@ fn remove_dots(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_http_path_segments_collapse() {
+        assert_eq!(
+            resolve_uri(
+                "file:///p/ext_def.xml",
+                "http://xbrl.ifrs.org/taxonomy/2021-03-24//full_ifrs/full_ifrs-cor_2021-03-24.xsd#ifrs-full_Equity"
+            ),
+            "http://xbrl.ifrs.org/taxonomy/2021-03-24/full_ifrs/full_ifrs-cor_2021-03-24.xsd#ifrs-full_Equity"
+        );
+        assert_eq!(
+            resolve_uri("http://a/b/c/d.xsd", "x//y.xsd"),
+            "http://a/b/c/x/y.xsd"
+        );
+        assert_eq!(
+            resolve_uri("http://a/b/c/d.xsd", "y.xsd?q=a//b#p//q"),
+            "http://a/b/c/y.xsd?q=a//b#p//q"
+        );
+        // only http(s): other schemes keep their path as written
+        assert_eq!(
+            resolve_uri("file:///a/b.xsd", "x//y.xsd"),
+            "file:///a/x//y.xsd"
+        );
+    }
 
     #[test]
     fn uri_resolution() {
