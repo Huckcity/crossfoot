@@ -46,6 +46,22 @@ pub(crate) fn classify(doc: &Document) -> (DocKind, Option<Atom>) {
     }
 }
 
+/// The identity of a DTS document URL: `https://` and `http://` name the same taxonomy file,
+/// and so do `xbrl.org` and `www.xbrl.org` (Arelle maps all four spellings of xbrl.org to one
+/// cached file). Other schemes are kept as they are.
+pub(crate) fn same_document_key(u: &str) -> String {
+    let Some(rest) = u
+        .strip_prefix("https://")
+        .or_else(|| u.strip_prefix("http://"))
+    else {
+        return u.to_string();
+    };
+    match rest.strip_prefix("xbrl.org/") {
+        Some(r) => format!("http://www.xbrl.org/{}", r),
+        None => format!("http://{}", rest),
+    }
+}
+
 fn strip_frag(u: &str) -> &str {
     u.split('#').next().unwrap_or(u)
 }
@@ -148,6 +164,7 @@ pub fn discover(
     let mut diags = Vec::new();
     let mut dts = Dts::empty();
     let mut seen: HashSet<String> = HashSet::new();
+    let mut idents: HashMap<String, DocId> = HashMap::new();
     let mut queue: VecDeque<(String, Option<DocId>, Discovery)> = VecDeque::new();
     for e in entries {
         queue.push_back((e.clone(), None, Discovery::EntryPoint));
@@ -190,7 +207,18 @@ pub fn discover(
                     if how == Discovery::Locator && opts.no_locator_discovery {
                         continue;
                     }
+                    // the http and https (and xbrl.org / www.xbrl.org) spellings of a
+                    // taxonomy URL are one document: an ESEF extension that imports
+                    // https://www.xbrl.org/dtr/type/2022-03-31/types.xsd beside the IFRS
+                    // taxonomy's http:// import otherwise declares every type twice
+                    let ident = same_document_key(&key);
+                    if let Some(&id) = idents.get(&ident) {
+                        dts.uri_index.insert(Atom::from(key.as_str()), id);
+                        dts.documents[id.0 as usize].referenced_by.push((from, how));
+                        continue;
+                    }
                     let id = DocId(dts.documents.len() as u32);
+                    idents.insert(ident, id);
                     dts.uri_index.insert(Atom::from(key.as_str()), id);
                     let refs = references(&doc, kind);
                     dts.documents.push(DtsDocument {
@@ -440,5 +468,36 @@ fn build_concepts(dts: &mut Dts) {
     }
     for (q, t) in fixes {
         dts.concepts.get_mut(&q).unwrap().typed_domain = t;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn http_https_and_xbrl_org_spellings_are_one_document() {
+        let k = same_document_key("http://www.xbrl.org/dtr/type/2022-03-31/types.xsd");
+        assert_eq!(
+            same_document_key("https://www.xbrl.org/dtr/type/2022-03-31/types.xsd"),
+            k
+        );
+        assert_eq!(
+            same_document_key("https://xbrl.org/dtr/type/2022-03-31/types.xsd"),
+            k
+        );
+        assert_eq!(
+            same_document_key("http://xbrl.org/dtr/type/2022-03-31/types.xsd"),
+            k
+        );
+        assert_eq!(
+            same_document_key("https://www.esma.europa.eu/taxonomy/2022-03-24/esef_cor.xsd"),
+            same_document_key("http://www.esma.europa.eu/taxonomy/2022-03-24/esef_cor.xsd")
+        );
+        assert_ne!(
+            same_document_key("http://a.example/x.xsd"),
+            same_document_key("http://b.example/x.xsd")
+        );
+        assert_eq!(same_document_key("file:///t/x.xsd"), "file:///t/x.xsd");
     }
 }

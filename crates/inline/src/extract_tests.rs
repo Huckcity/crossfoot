@@ -14,6 +14,29 @@ fn load_body(body: &str) -> InlineSet {
 }
 
 #[test]
+fn nested_non_fractions_may_differ_in_sign() {
+    // basic EPS positive, diluted EPS negative over one displayed number (Maltese ESEF filing)
+    let s = load_body(
+        r#"<p>(<ix:nonFraction name="e:basic" contextRef="c" unitRef="u" decimals="2" format="ixt:num-dot-decimal"><ix:nonFraction name="e:diluted" contextRef="c" unitRef="u" decimals="2" sign="-" format="ixt:num-dot-decimal">0.04</ix:nonFraction></ix:nonFraction>)</p>"#,
+    );
+    let c = codes(&s);
+    assert!(
+        !c.iter().any(|x| x.contains("NestedAttributeMismatch")),
+        "{:?}",
+        c
+    );
+    assert_eq!(value(&s, "basic").as_deref(), Some("0.04"));
+    assert_eq!(value(&s, "diluted").as_deref(), Some("-0.04"));
+    // a scale mismatch is still an error
+    let bad = load_body(
+        r#"<p><ix:nonFraction name="e:a" contextRef="c" unitRef="u" decimals="0" scale="3"><ix:nonFraction name="e:b" contextRef="c" unitRef="u" decimals="0">1</ix:nonFraction></ix:nonFraction></p>"#,
+    );
+    assert!(codes(&bad)
+        .iter()
+        .any(|x| x.contains("NonFractionNestedAttributeMismatch")));
+}
+
+#[test]
 fn list_and_row_content_models_are_checked() {
     // <ol> directly inside <ol> (an ESEF filing; Arelle: lxml SCHEMAV_ELEMENT_CONTENT)
     let s = load_body(r#"<ol><li>a</li><ol><li>b</li></ol></ol><ul></ul>"#);

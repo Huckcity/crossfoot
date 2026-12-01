@@ -1243,7 +1243,10 @@ fn build_fact<'a>(
                                 .unwrap_or_else(|| xtrim(s).to_string())
                         })
                     };
-                    for a in ["format", "scale", "sign", "unitRef"] {
+                    // format, scale and unitRef only (iXBRL 1.1 §10.1.2; Arelle checks the same):
+                    // a nested element with its own sign is how one displayed number reports a
+                    // positive and a negative fact (seen in a Maltese ESEF filing, basic/diluted EPS)
+                    for a in ["format", "scale", "unitRef"] {
                         let same = match a {
                             "format" => fmt(n) == fmt(c),
                             "scale" => scl(n) == scl(c),
