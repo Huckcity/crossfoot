@@ -180,22 +180,44 @@ impl Engine {
             // A package (it has META-INF) must use '/' as its path separator; zips written
             // by some Windows tools use '\' (Arelle: tpe:/rpe:invalidArchiveFormat)
             let has_meta = added.iter().any(|u| u.contains("/META-INF/"));
-            if has_meta
-                && crossfoot_core::resolve::zip_entry_names(&bytes)
-                    .iter()
-                    .any(|n| n.contains('\\'))
-            {
+            if has_meta {
                 let rp = added
                     .iter()
                     .any(|u| u.ends_with("META-INF/reportPackage.json"));
-                diags.push(Diagnostic::error(
-                    if rp {
-                        "rpe:invalidArchiveFormat"
-                    } else {
-                        "tpe:invalidArchiveFormat"
-                    },
-                    format!("{} uses '\\' as a file separator", e),
-                ));
+                let prefix = if rp { "rpe" } else { "tpe" };
+                let names = crossfoot_core::resolve::zip_entry_names(&bytes);
+                if names.iter().any(|n| n.contains('\\')) {
+                    diags.push(Diagnostic::error(
+                        &format!("{}:invalidArchiveFormat", prefix),
+                        format!("{} uses '\\' as a file separator", e),
+                    ));
+                }
+                // a package has a single top-level directory and nothing else at the top
+                // (an ESEF filing carried the audit opinion PDF beside it)
+                let mut top_dirs = std::collections::BTreeSet::new();
+                let mut top_files = Vec::new();
+                for n in &names {
+                    let n = n.replace('\\', "/");
+                    match n.split_once('/') {
+                        Some((d, _)) => {
+                            top_dirs.insert(d.to_string());
+                        }
+                        None => top_files.push(n),
+                    }
+                }
+                if top_dirs.len() > 1 || !top_files.is_empty() {
+                    diags.push(Diagnostic::error(
+                        &format!("{}:invalidDirectoryStructure", prefix),
+                        format!(
+                            "{} must hold a single top-level directory and nothing else; it has {} top-level director{} and {} top-level file(s){}",
+                            e,
+                            top_dirs.len(),
+                            if top_dirs.len() == 1 { "y" } else { "ies" },
+                            top_files.len(),
+                            top_files.first().map(|f| format!(" ({})", f)).unwrap_or_default()
+                        ),
+                    ));
+                }
             }
             if let Some(tp) = added
                 .iter()
@@ -1050,6 +1072,40 @@ mod tests {
         };
         assert_eq!(codes(""), 1);
         assert_eq!(codes("GB"), 0);
+    }
+
+    #[test]
+    fn package_with_a_top_level_file_has_an_invalid_directory_structure() {
+        use std::io::Write;
+        let d = tmpdir("pkg-top");
+        let codes = |extra: bool| -> Vec<String> {
+            let f = d.join(format!("p{}.zip", extra as u8));
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&f).unwrap());
+            let o = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            z.start_file("p/META-INF/reportPackage.json", o).unwrap();
+            z.write_all(
+                br#"{"documentInfo":{"documentType":"https://xbrl.org/report-package/2023"}}"#,
+            )
+            .unwrap();
+            z.start_file("p/reports/r.xhtml", o).unwrap();
+            z.write_all(b"<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:ix=\"http://www.xbrl.org/2013/inlineXBRL\"><head><title>t</title></head><body><div style=\"display:none\"><ix:header/></div></body></html>").unwrap();
+            if extra {
+                z.start_file("audit opinion.pdf", o).unwrap();
+                z.write_all(b"%PDF-1.4").unwrap();
+            }
+            z.finish().unwrap();
+            let engine = Engine::new(Arc::new(default_resolver(&[])));
+            let loaded = engine.load(&[path_or_uri(&f.to_string_lossy())]);
+            engine
+                .validate(&loaded, &ValidateOptions::default())
+                .iter()
+                .filter(|x| x.code.ends_with(":invalidDirectoryStructure"))
+                .map(|x| x.code.to_string())
+                .collect()
+        };
+        assert_eq!(codes(true), vec!["rpe:invalidDirectoryStructure"]);
+        assert!(codes(false).is_empty());
     }
 
     #[test]
