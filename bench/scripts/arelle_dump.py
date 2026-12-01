@@ -2,7 +2,12 @@
 """End-to-end judge, Arelle side: load each filing with Arelle, validate it and write the
 canonical fact dump (same shape as `crossfoot dump`, see crates/core/src/canonical.rs).
 
-usage: arelle_dump.py OUTDIR FILE [FILE...]   (or --list FILE_WITH_PATHS)
+usage: arelle_dump.py OUTDIR [--no-validate] [--skip-loading PATTERNS] FILE [FILE...]   (or --list FILE_WITH_PATHS)
+  --calc N          Arelle ValidateCalcsMode (0 none = Arelle's default, 2 XBRL 2.1, 4 Calc 1.1)
+  --no-validate     facts only (no validation; errors are load errors only)
+  --skip-loading    Arelle's --skipLoading: '|'-separated file name patterns not to load (e.g. the
+                    standard taxonomy's label/reference/presentation linkbases, which do not
+                    affect facts or instance validity; cuts Arelle's time per filing)
 Writes OUTDIR/<basename>.json with {"facts": [...], "errors": [...], "seconds": t}.
 """
 import json
@@ -122,9 +127,38 @@ def dump_model(mx):
     return facts
 
 
+def entries_of(path):
+    """A report package (.zip) is loaded through its report document inside the archive
+    (Arelle's archive/inner path form): the first Inline XBRL or XBRL file under reports/.
+    A plain zip of filing documents (Companies House CIC accounts + CIC34 report) gives each
+    document as a separate report, as Crossfoot loads it."""
+    if not path.lower().endswith(".zip"):
+        return [path]
+    import zipfile
+    # Windows tools write `\\` separators; Arelle maps them, so name entries with `/`
+    names = sorted(n.replace("\\", "/") for n in zipfile.ZipFile(path).namelist())
+    rep = [n for n in names if "/reports/" in "/" + n and n.lower().endswith((".xhtml", ".html", ".htm"))
+           and "ixbrlviewer" not in n.lower()]
+    rep = rep[:1] or [n for n in names if "/reports/" in "/" + n and n.lower().endswith((".xbrl", ".xml"))][:1]
+    if not rep and not any(n.endswith("META-INF/reportPackage.json") for n in names):
+        rep = [n for n in names if "meta-inf/" not in n.lower() and n.lower().endswith((".xhtml", ".html", ".htm", ".xbrl"))]
+    return [os.path.join(path, r) for r in rep] or [path]
+
+
 def main():
     args = sys.argv[1:]
     outdir = args.pop(0)
+    validate = True
+    skip = None
+    calcs = 0
+    while args and args[0] in ("--no-validate", "--skip-loading", "--calc"):
+        opt = args.pop(0)
+        if opt == "--no-validate":
+            validate = False
+        elif opt == "--calc":
+            calcs = int(args.pop(0))
+        else:
+            skip = args.pop(0)
     if args and args[0] == "--list":
         with open(args[1]) as fh:
             files = [l.strip() for l in fh if l.strip()]
@@ -135,18 +169,40 @@ def main():
     cntlr.webCache.workOffline = False
     from arelle.ModelFormulaObject import FormulaOptions
     cntlr.modelManager.formulaOptions = FormulaOptions()
+    # Arelle's ValidateCalcsMode: 0 none (Arelle's default), 2 XBRL 2.1, 4 Calc 1.1 round
+    cntlr.modelManager.validateCalcs = calcs
+    if skip:
+        import fnmatch
+        cntlr.modelManager.skipLoading = re.compile("|".join(fnmatch.translate(f) for f in skip.split("|")))
     for path in files:
         out = os.path.join(outdir, os.path.basename(path) + ".json")
         if os.path.exists(out):
             continue
         t0 = time.time()
         try:
-            mx = cntlr.modelManager.load(path)
-            cntlr.modelManager.validate()
-            facts = dump_model(mx)
-            errors = sorted(str(e) for e in mx.errors if e)
-            mx.close()
+            if path.lower().endswith(".zip"):
+                # apply the package's catalog for this session only (never saved to Arelle's config)
+                cntlr.packages.add(path, "")
+                cntlr._packageManager.rebuildRemappings(cntlr)
+                cntlr._packageManager.packagesConfigChanged = False
+            facts, errors = [], []
+            for entry in entries_of(path):
+                mx = cntlr.modelManager.load(entry)
+                if validate:
+                    try:
+                        cntlr.modelManager.validate()
+                    except Exception as ex:  # noqa: an Arelle validation crash keeps the facts
+                        import traceback
+                        traceback.print_exc()
+                        errors.append("exception-in-validation:%s" % type(ex).__name__)
+                facts += dump_model(mx)
+                errors += [str(e) for e in mx.errors if e]
+                mx.close()
+            facts.sort(key=lambda x: (x["c"], x["e"], x["p"], sorted(x["d"].items()), x["u"], x["v"], x["dec"], x["nil"], x["lang"]))
+            errors.sort()
         except Exception as ex:  # noqa
+            import traceback
+            traceback.print_exc()
             facts, errors = [], ["exception:%s" % type(ex).__name__]
         with open(out, "w") as fh:
             json.dump({"facts": facts, "errors": errors, "seconds": round(time.time() - t0, 3)}, fh)

@@ -51,6 +51,7 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 | tagger | `crates/tagger` | see CHARTER | wave 3 | — |
 | web app | `app/web`, `crates/wasm` | Playwright, screenshots | wave 2 | — |
 | versioning + taxonomy | `crates/versioning`, `crates/taxonomy`, `crates/instance/src/enumerations.rs`; SUITES rows + versioning/enumerations modes in `conformance.rs`; `crossfoot taxonomy …` / `crossfoot versioning …` in the CLI; taxonomy browser exports in `crates/wasm` | `conformance versioning`, `versioning-creation`, `enumerations`; FRC 2025→2026 and IFRS 2023→2024 diffs cross-checked with the generated versioning reports; DTR/LRR vs Arelle | wave 4 done | Versioning consumption 94.79% strict (437/461), creation (event kinds = shipped report) 86.59% (368/425), Extensible Enumerations 1.0 100% (20/20); FRC/IFRS concept types, DTR types and LRR roles identical to Arelle (7,999 + 5,332 concepts) |
+| edge cases at scale | fixes in engine crates found on real filings; `bench/edge`, `bench/runner/src/bin/edge.rs`, `bench/scripts/{ch_*,esef_*,day_summary,strat_compare,arelle_parallel,arelle_esef_loop,gen_xhtml_attrs,perf_one,pmp}` | `bench/edge` (see `docs/EDGE-CASES.md`) | CH day file 20,610 filings: 0 crashes, 3 error codes all confirmed by Arelle; ESEF from filings.xbrl.org | CH stratified 1,064/1,064 identical (73 producers); ESEF see EDGE-CASES.md |
 
 ## Proposals
 
@@ -179,3 +180,10 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
   resolves `<object archive>` per space-separated token and resolves `data` against the base
   (not against `codebase`); Crossfoot's `escaped_content` percent-encodes the archive list as one
   URI (`archive1.file%20archive2.file`) and leaves `data` relative when `codebase` is present.
+- **edge → engine: share the DTS across filings with the same entry references.** On the
+  Companies House day file 55–64 % of the time per filing is DTS discovery and 27 % DTS
+  validation, repeated for every filing although ~10 entry points cover 20,610 filings. Make
+  `Loaded::dts` an `Arc<Dts>` and keep a small LRU in `Engine` keyed by (resolver identity,
+  sorted entry refs, `DtsOptions`) holding `(Arc<Dts>, discovery diags, validate_dts +
+  dimensions::validate_dts diags)`, used only when every DTS document is http(s) (immutable)
+  and the resolver is not a package overlay. Expected: ~3–5× faster CH batches and API calls.

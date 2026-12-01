@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Edge cases at scale: run Crossfoot over every real filing we hold and compare with Arelle.
+Too slow for bench/scoreboard (the day file alone is ~20k filings), so it is its own judge.
+
+usage: bench/edge [--no-build] [--skip-day] [--skip-esef] [--threads N]
+  1. Companies House day file (bench/corpus/ch/all, 20k+ filings): crashes, timing,
+     error-code histogram (bench/out/edge/day-summary.json).
+  2. Stratified Arelle parity on the CH filings with Arelle dumps (bench/out/arelle-ch and
+     bench/out/arelle-ch-strat), per producing software and taxonomy.
+  3. ESEF/UKSEF report packages from filings.xbrl.org (bench/corpus/esef, fetched by
+     bench/scripts/esef_fetch.py): core-error and calculation verdicts against the
+     repository's published Arelle results, facts against local Arelle dumps
+     (bench/out/arelle-esef, made with arelle_dump.py --no-validate).
+Prints the tables used in docs/EDGE-CASES.md. Taxonomies come from the local caches (the
+runner is offline); warm them once with `crossfoot validate` on a few filings per taxonomy.
+"""
+import json, os, subprocess, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(ROOT)
+args = sys.argv[1:]
+threads = args[args.index("--threads") + 1] if "--threads" in args else "6"
+CACHES = ["--cache", os.path.expanduser("~/.config/arelle/cache"), "--cache", os.path.expanduser("~/.cache/crossfoot/taxonomies")]
+OUT = "bench/out/edge"
+os.makedirs(OUT, exist_ok=True)
+target = os.environ.get("CARGO_TARGET_DIR", os.path.join(ROOT, "target"))
+edge = os.path.join(target, "release", "edge")
+S = "bench/scripts"
+
+if "--no-build" not in args:
+    subprocess.run(["cargo", "build", "--release", "-q", "-p", "crossfoot-bench"], check=True)
+
+
+def run_edge(lst, out):
+    o = subprocess.run(["nice", "-n", "10", edge, out, "--list", lst, "--threads", threads, "--force"] + CACHES,
+                       capture_output=True, text=True)
+    return json.loads([l for l in o.stdout.splitlines() if l.startswith("{")][-1])
+
+
+if "--skip-day" not in args and os.path.isdir("bench/corpus/ch/all"):
+    files = sorted(os.path.join("bench/corpus/ch/all", f) for f in os.listdir("bench/corpus/ch/all"))
+    open(f"{OUT}/day-list.txt", "w").write("\n".join(files) + "\n")
+    t = run_edge(f"{OUT}/day-list.txt", f"{OUT}/day")
+    print("day file run:", json.dumps(t))
+    subprocess.run([sys.executable, f"{S}/ch_fingerprint.py", f"{OUT}/fp.tsv", "--list", f"{OUT}/day-list.txt"], check=True)
+    subprocess.run([sys.executable, f"{S}/day_summary.py", f"{OUT}/day", "--json", f"{OUT}/day-summary.json"], check=True)
+    adirs = [d for d in ("bench/out/arelle-ch", "bench/out/arelle-ch-strat") if os.path.isdir(d)]
+    subprocess.run([sys.executable, f"{S}/strat_compare.py", f"{OUT}/fp.tsv", f"{OUT}/day"] + adirs + ["--md", f"{OUT}/ch-strat.md"], check=True)
+
+if "--skip-esef" not in args and os.path.exists("bench/corpus/esef/sample.json"):
+    sample = json.load(open("bench/corpus/esef/sample.json"))
+    open(f"{OUT}/esef-list.txt", "w").write("\n".join(r["pkg"] for r in sample) + "\n")
+    t = run_edge(f"{OUT}/esef-list.txt", f"{OUT}/esef")
+    print("ESEF run:", json.dumps(t))
+    extra = ["--arelle", "bench/out/arelle-esef"] if os.path.isdir("bench/out/arelle-esef") else []
+    subprocess.run([sys.executable, f"{S}/esef_compare.py", "bench/corpus/esef", f"{OUT}/esef", "--md", f"{OUT}/esef.md"] + extra, check=True)
