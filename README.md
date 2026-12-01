@@ -2,6 +2,8 @@
 
 **Validate, inspect and convert XBRL and Inline XBRL — fast, everywhere, and judged.**
 
+**[Try free in your browser (Working Paper P/3 sample) →](https://crossfoot.dev/app/?sample=p3)** · **[Site](https://crossfoot.dev)** · **[Conformance](https://crossfoot.dev/conformance/)** · **[Pro & API Pricing](https://crossfoot.dev/pricing/)** · **[Releases (v0.3.0)](https://github.com/Huckcity/crossfoot/releases/latest)**
+
 Crossfoot is an XBRL processor written in Rust. It loads XBRL instances, Inline XBRL (iXBRL)
 reports and taxonomies, validates them under the XBRL 2.1, Dimensions 1.0, Calculation,
 Inline XBRL 1.1 and Formula specifications, and dumps or converts the facts. It runs as a
