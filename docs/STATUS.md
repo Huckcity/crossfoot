@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** v0.2.0 released (1 Dec 2026): engine, rule packs, tagger, desktop app, hosted API (preview). Remaining to launch: Adam's approvals (below).
+**Current milestone:** LIVE at https://crossfoot.dev (1 Dec 2026): v0.2.0, live Stripe on ALGD shared (Pro/Team/Server, API). Wave 4 running: breadth (EDGAR, European and international filing regimes, versioning + taxonomy tools, edge cases at scale).
 
 ## Resume here
 
@@ -38,10 +38,11 @@
 3. Per-target DTS for inline (last inline variation); EFM pack (SEC filings + Arelle EFM judge); single-instance
    desktop window; publish comparisons against commercial validators.
 
-## Approvals Adam owes
+## Owed by Adam
 
-- Domain `crossfoot.dev` (checked free on 30 Nov 2026).
-- Live Stripe products: Pro £490/seat/yr, Team £1,990/yr, Server £4,900/server/yr.
-- Live API: Stripe meter + product + 2 prices in live mode, a restricted live STRIPE_KEY, API_IP_PEPPER, live D1.
-- Code-signing certificates for the desktop app (macOS Developer ID, Windows) — optional.
-- Refund wording on /terms/ ("refund the current year in full if you cancel within 14 days of a charge").
+- Stripe dashboard re-authentication to create the restricted live key `crossfoot-api-worker` (Checkout Sessions
+  write, meter events write, Subscriptions/Customers/Prices/Products read) → `secrets set CROSSFOOT_STRIPE_API_KEY`,
+  then Secrets Store binding STRIPE_KEY_STORE in `wrangler.live.jsonc`. Until then API overage queues in D1.
+- Code signing: copy ALGD's signing secrets (MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD,
+  APPLE_TEAM_ID, AZURE_TENANT_ID/CLIENT_ID/CLIENT_SECRET) from Huckcity/cuerunner to Huckcity/crossfoot-pro (the
+  classifier refused the automated copy); `desktop.yml` then signs and notarises automatically.
