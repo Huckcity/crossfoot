@@ -387,3 +387,76 @@ fn now() -> f64 {
         .map(|d| d.as_secs_f64() * 1000.0)
         .unwrap_or(0.0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TAX: &str = r#"<?xml version="1.0"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xbrli="http://www.xbrl.org/2003/instance"
+  targetNamespace="http://example.com/t" elementFormDefault="qualified">
+  <xs:import namespace="http://www.xbrl.org/2003/instance" schemaLocation="http://www.xbrl.org/2003/xbrl-instance-2003-12-31.xsd"/>
+  <xs:element name="A" id="t_A" type="xbrli:monetaryItemType" substitutionGroup="xbrli:item" xbrli:periodType="instant"/>
+</xs:schema>"#;
+
+    const INST: &str = r#"<?xml version="1.0"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:link="http://www.xbrl.org/2003/linkbase"
+  xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:t="http://example.com/t" xmlns:iso4217="http://www.xbrl.org/2003/iso4217">
+  <link:schemaRef xlink:type="simple" xlink:href="http://example.com/t.xsd"/>
+  <xbrli:context id="c"><xbrli:entity><xbrli:identifier scheme="http://example.com">X</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2026-01-01</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:unit id="u"><xbrli:measure>iso4217:GBP</xbrli:measure></xbrli:unit>
+  <t:A contextRef="c" unitRef="u" decimals="0">100</t:A>
+</xbrli:xbrl>"#;
+
+    fn run(e: &ApiEngine, entry: &str, unavailable: &str) -> serde_json::Value {
+        serde_json::from_str(&e.run(
+            &format!("[\"{}\"]", entry),
+            r#"{"facts":true}"#,
+            unavailable,
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn fetch_loop_cache_and_upload_isolation() {
+        let e = ApiEngine::new();
+        let a = "file:///upload/aaaa/a.xbrl";
+        e.add_upload(a, INST.as_bytes());
+        // round 1: the taxonomy is missing; the host fetches it and runs again
+        let r = run(&e, a, "[]");
+        assert_eq!(
+            r["missing"],
+            serde_json::json!(["http://example.com/t.xsd"])
+        );
+        e.add_document("http://example.com/t.xsd", TAX.as_bytes());
+        let r = run(&e, a, "[]");
+        assert_eq!(r["missing"], serde_json::json!([]));
+        assert_eq!(r["verdict"], "valid", "{}", r["diagnostics"]);
+        assert_eq!(r["counts"]["facts"], 1);
+        assert_eq!(r["facts"][0]["value"], "100");
+        // the supplied bytes were consumed; the parsed taxonomy stays cached for the next filing
+        assert!(e.resolver.pending.lock().unwrap().is_empty());
+        let b = "file:///upload/bbbb/b.xbrl";
+        e.add_upload(b, INST.as_bytes());
+        let r = run(&e, b, "[]");
+        assert_eq!(r["missing"], serde_json::json!([]));
+        assert_eq!(r["refetched"], 0);
+        assert_eq!(r["counts"]["facts"], 1);
+        // a dropped upload is gone for good; other uploads stay
+        e.drop_uploads("file:///upload/aaaa/");
+        assert!(e.resolver.uploads.read().unwrap().get(a).is_none());
+        assert!(e.resolver.uploads.read().unwrap().get(b).is_some());
+    }
+
+    #[test]
+    fn unavailable_files_are_validated_without() {
+        let e = ApiEngine::new();
+        let a = "file:///upload/cccc/a.xbrl";
+        e.add_upload(a, INST.as_bytes());
+        let r = run(&e, a, r#"["http://example.com/t.xsd"]"#);
+        assert_eq!(r["missing"], serde_json::json!([]));
+        assert_eq!(r["verdict"], "invalid");
+        assert!(r["counts"]["errors"].as_u64().unwrap() > 0);
+    }
+}
