@@ -172,6 +172,8 @@ struct Builder<'s> {
     ns_marks: Vec<usize>,
     atoms: HashMap<String, Atom>,
     entities: HashMap<String, String>,
+    /// Bytes produced by general-entity expansion so far (guards against "billion laughs").
+    entity_bytes: std::cell::Cell<usize>,
     ids: HashMap<Atom, NodeId>,
     opts: ParseOptions,
     text_buf: String,
@@ -361,6 +363,15 @@ impl<'s> Builder<'s> {
                                     err_at(self.src, at, format!("undeclared entity &{};", r))
                                 })?;
                                 let exp = self.expand(v, attr, at, depth + 1)?;
+                                let total = self.entity_bytes.get() + exp.len();
+                                if total > ENTITY_BUDGET.max(self.src.len() * 4) {
+                                    return Err(err_at(
+                                        self.src,
+                                        at,
+                                        "entity expansion limit exceeded",
+                                    ));
+                                }
+                                self.entity_bytes.set(total);
                                 if attr && exp.contains('<') {
                                     return Err(err_at(
                                         self.src,
@@ -853,6 +864,9 @@ impl<'s> Builder<'s> {
     }
 }
 
+/// Maximum bytes general entities may expand to (or 4× the document, whichever is larger).
+const ENTITY_BUDGET: usize = 1 << 20;
+
 pub fn is_xml_char(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}')
 }
@@ -882,6 +896,7 @@ fn parse_inner(
         ns_marks: Vec::new(),
         atoms: HashMap::new(),
         entities: HashMap::new(),
+        entity_bytes: std::cell::Cell::new(0),
         ids: HashMap::new(),
         opts: opts.clone(),
         text_buf: String::new(),

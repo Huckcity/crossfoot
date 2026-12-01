@@ -936,5 +936,18 @@ mod tests {
         assert!(parse_str("t", "<a>&foo;</a>").is_err());
         assert!(parse_str("t", "<a/><b/>").is_err());
         assert!(parse_str("t", "<!DOCTYPE a [<!ENTITY foo 'bar'>]><a>&foo;</a>").is_ok());
+        // billion laughs: refused by the expansion budget instead of exhausting memory
+        let mut d = String::from("<!DOCTYPE a [<!ENTITY l0 'lollollollollollollollollollol'>");
+        for i in 1..10 {
+            let prev = format!("&l{};", i - 1);
+            d.push_str(&format!("<!ENTITY l{} '{}'>", i, prev.repeat(10)));
+        }
+        d.push_str("]><a>&l9;</a>");
+        let e = parse_str("t", &d).unwrap_err();
+        assert!(
+            e.message.contains("entity expansion limit"),
+            "{}",
+            e.message
+        );
     }
 }
