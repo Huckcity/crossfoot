@@ -144,6 +144,8 @@ impl Engine {
         let mut docs: Vec<String> = Vec::new();
         // documents of plain zips: each one is a separate report
         let mut separate: Vec<String> = Vec::new();
+        // EDINET submissions: one document set per manifest instance
+        let mut manifest_sets: Vec<Vec<String>> = Vec::new();
         for e in entries {
             let l = e.to_ascii_lowercase();
             if !(l.ends_with(".zip") || l.ends_with(".xbri") || l.ends_with(".xbr")) {
@@ -186,6 +188,10 @@ impl Engine {
                     "rpe:missingReportsDirectory",
                     format!("{} has no reports directory", e),
                 ));
+            } else if let Some(sets) = manifest_document_sets(&added, &overlay.pkg) {
+                // EDINET submission (XBRL/PublicDoc, XBRL/AuditDoc with manifest_*.xml): each
+                // manifest <instance> lists the inline documents of one document set.
+                manifest_sets.extend(sets);
             } else {
                 // A plain zip of filing documents (e.g. Companies House CIC accounts plus the
                 // CIC34 report): every Inline XBRL / XBRL document in it, as one set.
@@ -215,10 +221,13 @@ impl Engine {
             cache: self.cache.clone(),
             rule_packs: self.rule_packs.clone(),
         };
-        let mut loaded = if separate.is_empty() {
+        let mut loaded = if !manifest_sets.is_empty() {
+            sub.load_sets(&manifest_sets)
+        } else if separate.is_empty() {
             sub.load_plain(&docs)
         } else {
-            sub.load_separately(&separate)
+            let singles: Vec<Vec<String>> = separate.iter().map(|d| vec![d.clone()]).collect();
+            sub.load_sets(&singles)
         };
         diags.append(&mut loaded.diags);
         loaded.diags = diags;
@@ -235,13 +244,14 @@ impl Engine {
 
     /// Load several independent reports (each its own document set) over one DTS built from
     /// all of their references.
-    fn load_separately(&self, docs: &[String]) -> Loaded {
+    fn load_sets(&self, doc_sets: &[Vec<String>]) -> Loaded {
         let mut diags = Vec::new();
         let mut instances = Vec::new();
         let mut sets: Vec<crossfoot_inline::InlineSet> = Vec::new();
         let mut refs: Vec<String> = Vec::new();
-        for d in docs {
-            let one = self.load_plain(std::slice::from_ref(d));
+        let docs: Vec<String> = doc_sets.iter().flatten().cloned().collect();
+        for d in doc_sets {
+            let one = self.load_plain(d);
             diags.extend(
                 one.diags
                     .into_iter()
@@ -283,7 +293,7 @@ impl Engine {
             Some(all)
         };
         Loaded {
-            entries: docs.to_vec(),
+            entries: docs,
             package: None,
             kind: InputKind::Inline,
             dts,
@@ -522,6 +532,50 @@ impl Engine {
         errors.sort();
         canonical::CanonDump { facts, errors }
     }
+}
+
+/// EDINET submission zips: the inline document sets their `manifest_*.xml` files define (one
+/// per `<instance>`, its `<ixbrl>` documents), or `None` when the zip has no manifest.
+pub fn manifest_document_sets(
+    uris: &[String],
+    resolver: &dyn Resolver,
+) -> Option<Vec<Vec<String>>> {
+    let mut sets: Vec<Vec<String>> = Vec::new();
+    for u in uris {
+        let name = u.rsplit('/').next().unwrap_or("");
+        if !(name.starts_with("manifest") && name.ends_with(".xml")) {
+            continue;
+        }
+        let Ok(bytes) = resolver.fetch(u) else {
+            continue;
+        };
+        let Ok(doc) = crossfoot_core::xml::parse(u, &bytes, &Default::default()) else {
+            continue;
+        };
+        let Some(root) = doc.document_element() else {
+            continue;
+        };
+        if root.local() != "manifest" {
+            continue;
+        }
+        for inst in root
+            .descendant_elements()
+            .filter(|n| n.local() == "instance")
+        {
+            let set: Vec<String> = inst
+                .elements()
+                .filter(|n| n.local() == "ixbrl")
+                .map(|n| n.string_value().trim().to_string())
+                .filter(|f| !f.is_empty())
+                .map(|f| crossfoot_core::xml::resolve_uri(&doc.uri, &f))
+                .filter(|t| uris.contains(t))
+                .collect();
+            if !set.is_empty() {
+                sets.push(set);
+            }
+        }
+    }
+    (!sets.is_empty()).then_some(sets)
 }
 
 /// The reports inside a report package: files directly under `reports/`, or the documents of
