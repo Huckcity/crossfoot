@@ -12,4 +12,4 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-crossfoot.workspace = true
+crossfoot = { path = "../engine" }

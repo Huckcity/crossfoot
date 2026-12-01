@@ -14,4 +14,4 @@ indexmap.workspace = true
 regex.workspace = true
 
 [dev-dependencies]
-crossfoot.workspace = true
+crossfoot = { path = "../engine" }
