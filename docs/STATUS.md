@@ -1,33 +1,33 @@
 # Status
 
-**Current milestone:** M1 (engine release) — engine gates met; wave 2 running (rules, table, browser app, OIM + render).
+**Current milestone:** M1 released (v0.1.0, 1 Dec 2026). Working on M3/M4: tagger (in progress), desktop app, hosted API.
 
 ## Resume here
 
 1. Read `docs/CHARTER.md`, then this file, then `docs/WORKSTREAMS.md`.
-2. Fresh machine: `bench/scripts/fetch.sh` (suites, Companies House day file, Arelle venv). The private
-   repos sit next to this one: `../crossfoot-pro` (rule packs, tagger, official binary) and
-   `../crossfoot-site` (Cloudflare Worker: pages, licence service, taxonomy mirror, browser app).
-3. `bench/scoreboard --fast` and compare with `docs/SCOREBOARD.md`.
-4. Continue from "Next actions".
+2. Fresh machine: `bench/scripts/fetch.sh`. Private repos sit next to this one: `../crossfoot-pro` (rule packs,
+   tagger, official binary, `conformance-pro`, `bench-tagger`) and `../crossfoot-site` (Worker: pages, licence
+   service, `/tax/` mirror, `/app/`).
+3. `bench/scoreboard` and compare with `docs/SCOREBOARD.md`.
 
-## What works (30 Nov 2026, 22:30)
+## What works
 
-- Scoreboard on main: XBRL 2.1 99.67%, XSTS 99.77%, Dimensions 100%, Inline XBRL 99.76%, Formula 90.6%;
-  113 real Companies House filings identical to Arelle (facts and verdicts); Crossfoot ~1.2 s/filing vs Arelle ~78 s.
-- CLI: validate/dump/facts, taxonomy download + cache, `--offline`, `--package`, report packages (.zip/.xbri),
-  `licence activate|status|refresh`, Pro gating (`--rules`, `--formula`).
-- Browser engine (`crates/wasm`): fetch-round resolution, embedded standard schemas; 4.5 s for a CH filing.
-- Licence service on the site Worker (preview on workers.dev), proven in the ALGD Tests sandbox: purchase,
-  renewal (test clock), refund/cancel → revoked; production-signed key accepted by the CLI.
-- Open-core split: public `Huckcity/crossfoot` (AGPL), private `Huckcity/crossfoot-pro`, `Huckcity/crossfoot-site`.
+- Scoreboard: XBRL 2.1 99.67%, XSTS 99.77%, Dimensions 100%, Inline 99.76%, Formula 98.68%, Table 100%,
+  UTR 100% (Pro), ESEF 97.34% (Pro); 403 Companies House filings identical to Arelle (facts + verdicts);
+  0.8 s/filing vs Arelle 57 s. UK pack = Arelle validate/UK on 142/143 filings.
+- v0.1.0 released: official binaries for 5 platforms (built by `crossfoot-pro/.github/workflows/build.yml`,
+  uploaded to the public release with `gh release upload`), crates on crates.io (publishing in order).
+- CLI: validate, facts, dump, table, convert (xBRL-JSON/CSV/XML), render (HTML/JSON), licence; Pro gating.
+- Browser app at the preview `/app/` (wasm engine, taxonomy mirror, viewer, validation panel).
+- Licence service proven in the ALGD Tests sandbox (buy, renew, refund/cancel → revoked).
+- Fuzzing: `fuzz/` (5 targets); 40 min each found and fixed 5 crash classes; rerun with `fuzz/run.sh TARGET SECS`.
 
 ## Next actions
 
-1. Merge wave 2 (rules → crossfoot-pro, table, oim/render, web app), rerunning the scoreboard after each.
-2. M1 release: tag v0.1.0 (community binaries via release.yml), official Pro binaries from crossfoot-pro,
-   crates.io, browser app on the preview, numbers on the site.
-3. Wave 3: formula parameters + remaining areas, per-target DTS for inline, tagger, desktop app, hosted API.
+1. Tagger (crossfoot-pro branch `tagger`): finish to targets (held-out numeric P ≥ 0.9, R ≥ 0.8), wire into the
+   official CLI, merge.
+2. Desktop app (Tauri) on `app/web`; hosted API (accounts + Stripe subscriptions) — M3/M4.
+3. Publish 0.1.1 crates with the fuzz fixes; per-target DTS for inline (last inline variation).
 
 ## Approvals Adam owes
 
