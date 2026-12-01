@@ -228,3 +228,18 @@ fn dateless_uris() {
         "http://a/role-210000"
     );
 }
+
+#[test]
+fn citation_drops_release_parts() {
+    let r = ReferenceInfo {
+        role: "r".into(),
+        parts: vec![
+            ("Name".into(), "IAS".into()),
+            ("Number".into(), "1".into()),
+            ("IssueDate".into(), "2024-01-01".into()),
+            ("URI".into(), "https://x".into()),
+        ],
+    };
+    assert_eq!(r.citation(), "Name: IAS; Number: 1");
+    assert!(r.one_line().contains("URI: https://x"));
+}

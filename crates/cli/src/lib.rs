@@ -144,6 +144,9 @@ enum TaxonomyCmd {
         format: String,
         #[arg(long)]
         lang: Option<String>,
+        /// Compare every reference part (by default URI, URIDate and IssueDate are ignored).
+        #[arg(long)]
+        full_references: bool,
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
@@ -340,18 +343,22 @@ fn taxonomy_cmd(engine: &Engine, cmd: TaxonomyCmd) -> anyhow::Result<()> {
             new,
             format,
             lang,
+            full_references,
             out,
         } => {
             refresh_revocations();
             require(&entitlements()?, crossfoot_licence::Feature::Render)?;
             let a = load_taxonomy(engine, &old)?;
             let b = load_taxonomy(engine, &new)?;
-            let d = crossfoot_taxonomy::diff::diff(
+            let d = crossfoot_taxonomy::diff::diff_with(
                 &a.dts,
                 &b.dts,
                 &[old.clone()],
                 &[new.clone()],
-                lang.as_deref(),
+                &crossfoot_taxonomy::diff::DiffOptions {
+                    lang,
+                    full_references,
+                },
             );
             let text = match format.as_str() {
                 "json" => serde_json::to_string_pretty(&d)?,

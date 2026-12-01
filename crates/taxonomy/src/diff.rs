@@ -253,6 +253,15 @@ fn opt<T: ToString>(v: Option<T>) -> Option<String> {
     v.map(|x| x.to_string())
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct DiffOptions {
+    /// Language of the labels shown (`en` when unset).
+    pub lang: Option<String>,
+    /// Compare every reference part. By default the parts that change with each release
+    /// without changing the citation (`URI`, `URIDate`, `IssueDate`) are ignored.
+    pub full_references: bool,
+}
+
 /// Compare two taxonomy versions. `lang` picks the labels shown (`en` by default).
 pub fn diff(
     old: &Dts,
@@ -261,6 +270,27 @@ pub fn diff(
     new_entry: &[String],
     lang: Option<&str>,
 ) -> TaxonomyDiff {
+    diff_with(
+        old,
+        new,
+        old_entry,
+        new_entry,
+        &DiffOptions {
+            lang: lang.map(String::from),
+            ..Default::default()
+        },
+    )
+}
+
+/// [`diff`] with options.
+pub fn diff_with(
+    old: &Dts,
+    new: &Dts,
+    old_entry: &[String],
+    new_entry: &[String],
+    opts: &DiffOptions,
+) -> TaxonomyDiff {
+    let lang = opts.lang.as_deref();
     let nss = |d: &Dts| -> BTreeSet<String> {
         d.documents
             .iter()
@@ -383,9 +413,12 @@ pub fn diff(
         let refs = |t: &Taxonomy<'_>, q: &QName| -> BTreeMap<String, BTreeSet<String>> {
             let mut m: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
             for r in t.references(q) {
-                m.entry(short_role(&r.role))
-                    .or_default()
-                    .insert(r.one_line());
+                let line = if opts.full_references {
+                    r.one_line()
+                } else {
+                    r.citation()
+                };
+                m.entry(short_role(&r.role)).or_default().insert(line);
             }
             m
         };

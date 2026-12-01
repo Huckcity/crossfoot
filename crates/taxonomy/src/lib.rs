@@ -39,6 +39,17 @@ pub struct ReferenceInfo {
 }
 
 impl ReferenceInfo {
+    /// The one-liner without the parts that change with every release of a taxonomy while the
+    /// citation stays the same (`URI`, `URIDate`, `IssueDate`).
+    pub fn citation(&self) -> String {
+        self.parts
+            .iter()
+            .filter(|(k, _)| !matches!(k.as_str(), "URI" | "URIDate" | "IssueDate"))
+            .map(|(k, v)| format!("{}: {}", k, v))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
     /// `Name: IAS 1; Paragraph: 54` style one-liner.
     pub fn one_line(&self) -> String {
         self.parts
