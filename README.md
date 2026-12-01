@@ -13,14 +13,29 @@ thousands of real filings. The numbers below come from `bench/scoreboard`; see
 [docs/SCOREBOARD.md](docs/SCOREBOARD.md) for the latest run and how to reproduce it.
 
 <!-- numbers:start -->
-| Judge | Variations / filings | Pass |
+Scoreboard of 1 December 2026 (`v0.1.0`):
+
+| Judge | Cases | Pass |
 |---|---:|---:|
-| (filled from the scoreboard at release) | | |
+| XBRL 2.1 conformance suite | 606 | 99.67% |
+| XML Schema values and facets (W3C XSTS, XBRL packaging) | 10,085 | 99.77% |
+| Dimensions 1.0 conformance suite | 347 | 100% |
+| Inline XBRL 1.1 conformance suite (incl. expected output instances) | 419 | 99.76% |
+| Formula 1.0 conformance suite (incl. assertion counts, output instances) | 681 | 90.60% |
+| Table Linkbase 1.0 conformance suite (incl. expected layouts) | 364 | 100% |
+| Units Registry structure suite | 20 | 100% (Pro) |
+| ESEF conformance suite 2024 | 188 | 97.34% (Pro) |
+| Companies House iXBRL filings vs Arelle: identical facts *and* verdicts | 403 filings, 28,065 facts | 100% |
+
+Speed on the same filings, same machine: Crossfoot 0.8 s per filing, Arelle 57 s.
+
+"Strict" scoring: the verdict, the expected error code and any expected output must all match.
 <!-- numbers:end -->
 
 ## Install
 
-Download a binary from [Releases](https://github.com/Huckcity/crossfoot/releases), or build:
+Download the official binary from [Releases](https://github.com/Huckcity/crossfoot/releases)
+(Linux x86-64/arm64, macOS Apple silicon/Intel, Windows), or build the community CLI:
 
 ```sh
 cargo install --path crates/cli
