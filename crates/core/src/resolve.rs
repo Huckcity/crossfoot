@@ -387,6 +387,14 @@ impl Resolver for Overlay {
     }
 }
 
+/// The raw entry names of a zip's central directory (empty when it has none), as written by
+/// the archiving tool: e.g. Windows tools that separate path segments with `\`.
+pub fn zip_entry_names(bytes: &[u8]) -> Vec<String> {
+    zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        .map(|z| z.file_names().map(|n| n.to_string()).collect())
+        .unwrap_or_default()
+}
+
 /// Every file in a zip as (name, bytes). Falls back to reading local file headers in order
 /// when the central directory is missing or unreadable (some filing tools write such zips).
 pub fn read_zip_entries(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, ResolveError> {

@@ -18,6 +18,7 @@ pub mod sec_tr;
 mod sec_tr_data;
 mod text;
 pub mod transform;
+mod xhtml_attrs;
 
 use std::sync::Arc;
 

@@ -13,6 +13,33 @@ fn load_body(body: &str) -> InlineSet {
     load_text(&format!("{}{}</body></html>", HEAD, body))
 }
 
+#[test]
+fn xhtml_attributes_outside_the_schema_are_reported() {
+    // ESEF filings carry tool attributes such as <span x-id="..."> (Arelle: lxml cvc 3.2.1)
+    let s = load_body(
+        r#"<p><span x-id="id-1" class="c">a</span></p><table><tr><td width="5">b</td></tr></table>"#,
+    );
+    let bad: Vec<_> = s
+        .diags
+        .iter()
+        .filter(|d| d.code.ends_with("cvc-complex-type_3_2_2"))
+        .map(|d| d.message.clone())
+        .collect();
+    assert_eq!(bad.len(), 2, "{:?}", bad);
+    assert!(bad[0].contains("x-id") && bad[1].contains("width"));
+    // declared attributes are fine
+    let ok = load_body(
+        r#"<p class="a" id="p1" style="x" title="t" dir="ltr"><span class="c">a</span></p><table border="0" cellpadding="1" width="100%"><tr valign="top"><td colspan="2" align="right">b</td></tr></table>"#,
+    );
+    assert!(
+        !ok.diags
+            .iter()
+            .any(|d| d.code.ends_with("cvc-complex-type_3_2_2")),
+        "{:?}",
+        ok.diags
+    );
+}
+
 fn codes(s: &InlineSet) -> Vec<String> {
     s.diags
         .iter()

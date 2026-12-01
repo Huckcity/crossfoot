@@ -177,6 +177,26 @@ impl Engine {
                 .into_iter()
                 .filter(|u| !before.contains(u))
                 .collect();
+            // A package (it has META-INF) must use '/' as its path separator; zips written
+            // by some Windows tools use '\' (Arelle: tpe:/rpe:invalidArchiveFormat)
+            let has_meta = added.iter().any(|u| u.contains("/META-INF/"));
+            if has_meta
+                && crossfoot_core::resolve::zip_entry_names(&bytes)
+                    .iter()
+                    .any(|n| n.contains('\\'))
+            {
+                let rp = added
+                    .iter()
+                    .any(|u| u.ends_with("META-INF/reportPackage.json"));
+                diags.push(Diagnostic::error(
+                    if rp {
+                        "rpe:invalidArchiveFormat"
+                    } else {
+                        "tpe:invalidArchiveFormat"
+                    },
+                    format!("{} uses '\\' as a file separator", e),
+                ));
+            }
             let reports = package_reports(&added);
             if !reports.is_empty() {
                 docs.extend(reports);
@@ -917,6 +937,38 @@ mod tests {
         let dump = engine.dump(&loaded, &diags);
         assert_eq!(dump.facts.len(), 1);
         assert_eq!(dump.facts[0].c, "{http://a}X");
+    }
+
+    fn package_codes(sep: &str) -> Vec<String> {
+        use std::io::Write;
+        let d = tmpdir(&format!("pkg-sep-{}", sep.len()));
+        let f = d.join("p.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&f).unwrap());
+        let o = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, body) in [
+            ("META-INF/taxonomyPackage.xml", "<taxonomyPackage xmlns=\"http://xbrl.org/2016/taxonomy-package\"/>"),
+            ("reports/r.html", "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:ix=\"http://www.xbrl.org/2013/inlineXBRL\"><head><title>t</title></head><body><div style=\"display:none\"><ix:header/></div></body></html>"),
+        ] {
+            z.start_file(format!("p{}{}", sep, name.replace('/', sep)), o)
+                .unwrap();
+            z.write_all(body.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        let engine = Engine::new(Arc::new(default_resolver(&[])));
+        let loaded = engine.load(&[path_or_uri(&f.to_string_lossy())]);
+        engine
+            .validate(&loaded, &ValidateOptions::default())
+            .iter()
+            .filter(|x| x.code.ends_with(":invalidArchiveFormat"))
+            .map(|x| x.code.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn backslash_separated_package_is_an_invalid_archive() {
+        assert_eq!(package_codes("\\"), vec!["tpe:invalidArchiveFormat"]);
+        assert!(package_codes("/").is_empty());
     }
 
     #[test]

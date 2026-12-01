@@ -720,8 +720,24 @@ fn check_header_content(n: Node<'_>, diags: &mut Vec<Diagnostic>) {
 }
 
 fn check_xhtml_element(n: Node<'_>, diags: &mut Vec<Diagnostic>) {
+    let allowed = crate::xhtml_attrs::allowed(n.local());
     for a in n.attributes() {
         let ans: &str = &a.name.ns;
+        // no-namespace attributes the XHTML 1.1 schema does not declare for this element
+        // (`<span x-id>`, `<td width>`, `<html lang>`); Arelle reports these through lxml
+        if let Some(list) = allowed {
+            if ans.is_empty() && !list.contains(&&*a.name.local) {
+                diags.push(err(
+                    CVC_3_2_2,
+                    format!(
+                        "attribute {} is not allowed on {} in XHTML 1.1",
+                        a.name.local,
+                        name_of(n)
+                    ),
+                    n,
+                ));
+            }
+        }
         if ans == ns::XML && !matches!(&*a.name.local, "lang" | "space") {
             diags.push(err(
                 CVC_3_2_2,
@@ -758,33 +774,13 @@ fn check_xhtml_element(n: Node<'_>, diags: &mut Vec<Diagnostic>) {
             n,
         ));
     }
-    match n.local() {
-        "a" => {
-            if n.att("name").is_some() {
-                diags.push(err(
-                    CVC_3_2_2,
-                    "attribute name is not allowed on a in XHTML 1.1".into(),
-                    n,
-                ));
-            }
-        }
-        "meta" => {
-            if n.att("charset").is_some() {
-                diags.push(err(
-                    CVC_3_2_2,
-                    "attribute charset is not allowed on meta in XHTML 1.1".into(),
-                    n,
-                ));
-            }
-            if n.att("content").is_none() {
-                diags.push(err(
-                    CVC_4,
-                    "meta is missing the required attribute content".into(),
-                    n,
-                ));
-            }
-        }
-        _ => {}
+    // (`a name` and `meta charset` are covered by the attribute table above)
+    if n.local() == "meta" && n.att("content").is_none() {
+        diags.push(err(
+            CVC_4,
+            "meta is missing the required attribute content".into(),
+            n,
+        ));
     }
 }
 
