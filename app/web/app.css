@@ -132,7 +132,8 @@ body.app[data-state='results'] main h1 { margin-top: 0; }
 .facts-table .perline { display: none; font-size: .8rem; color: var(--ink-2); margin-top: .1rem; }
 .facts-table .per { font-size: .85rem; color: var(--ink-2); white-space: nowrap; }
 .facts-table td.num { font-family: var(--mono); font-size: .88rem; font-variant-numeric: tabular-nums; }
-.facts-table td.txt { font-family: var(--serif); font-size: .9rem; white-space: normal; text-align: left; max-width: 16rem; overflow-wrap: anywhere; color: var(--ink-2); }
+.facts-table td.txt { font-family: var(--serif); font-size: .9rem; white-space: normal; text-align: left; max-width: 16rem; overflow-wrap: break-word; color: var(--ink-2); }
+.facts-table td.txt .clamp { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .facts-table .unit { color: var(--ink-2); font-size: .78rem; }
 .facts-table tbody tr[data-i] { cursor: pointer; }
 .facts-table tbody tr[data-i]:hover { background: rgba(23, 40, 74, .045); }
@@ -223,7 +224,7 @@ body.app[data-state='empty'] .privacy { display: none; }
   .filters label:not(.search):not(.check) select { max-width: none; flex: 1; min-width: 0; }
   .facts-table .per, .facts-table thead th:nth-child(3) { display: none; }
   .facts-table .perline { display: block; }
-  .facts-table td.txt { max-width: 9rem; }
+  .facts-table td.txt { min-width: 8.5rem; max-width: 10rem; }
   .kv { grid-template-columns: minmax(0, 1fr); }
   .kv dd { border-top: 0; padding-top: 0; }
   .kv dt { padding-bottom: .15rem; }

@@ -62,7 +62,7 @@ function fmtValue(f) {
   if (f.nil) return '<span class="nil">nil</span>';
   if (f.numeric) return `${esc(fmtNumber(f.value))}${f.unit ? ` <span class="unit">${esc(f.unit)}</span>` : ''}`;
   const t = f.value.length > 140 ? f.value.slice(0, 140) + '…' : f.value;
-  return esc(t) || '<span class="nil">empty</span>';
+  return t ? `<span class="clamp">${esc(t)}</span>` : '<span class="nil">empty</span>';
 }
 
 const clean = (s) => String(s ?? '').replaceAll('file:///upload/', '');
