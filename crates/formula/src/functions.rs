@@ -895,6 +895,9 @@ impl<'a> Proc<'a> {
             "has-fallback-value" => {
                 let q = qname_arg(a, 0)?;
                 let st = self.cur_state();
+                if let Some(s) = st {
+                    self.check_xff_use(s, "has-fallback-value")?;
+                }
                 b(st.map(|s| {
                     s.bindings
                         .iter()
@@ -977,6 +980,19 @@ impl<'a> Proc<'a> {
             .ok_or_else(|| type_err("expected a relationship"))
     }
 
+    /// `xff:uncovered-aspect` and `xff:has-fallback-value` need implicit filtering.
+    fn check_xff_use(&self, st: &EvalState, name: &str) -> XResult<()> {
+        if let Some(vs) = self.model.var_sets.get(st.vsi) {
+            if !vs.implicit {
+                return Err(err(
+                    "xffe:invalidFunctionUse",
+                    format!("xff:{} cannot be used with implicitFiltering=false", name),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn xff_uncovered_aspect(&self, a: &[Seq]) -> XResult<Seq> {
         let tok = str_arg(a, 0)?;
         let dim = if a.len() > 1 && !a[1].is_empty() {
@@ -987,6 +1003,7 @@ impl<'a> Proc<'a> {
         let Some(st) = self.cur_state() else {
             return Ok(vec![]);
         };
+        self.check_xff_use(st, "uncovered-aspect")?;
         let aspect = match (tok.as_str(), &dim) {
             ("dimension", Some(d)) => Aspect::Dim(d.clone()),
             (t, _) => Aspect::from_token(t)

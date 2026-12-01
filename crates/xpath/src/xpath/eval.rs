@@ -1320,7 +1320,7 @@ impl Ctx {
         if v.len() == 1 {
             return match &v[0] {
                 Item::Atomic(a) => Ok(Some(a.clone())),
-                Item::Node(n) => Ok(Some(node_typed_value(n))),
+                Item::Node(n) => Ok(Some(node_typed_value_checked(n)?)),
                 Item::Array(a) => {
                     let at = atomize(&v)?;
                     let _ = a;
@@ -1569,7 +1569,7 @@ pub fn atomize(v: &[Item]) -> XResult<Vec<Atomic>> {
 pub fn atomize_into(i: &Item, out: &mut Vec<Atomic>) -> XResult<()> {
     match i {
         Item::Atomic(a) => out.push(a.clone()),
-        Item::Node(n) => out.push(node_typed_value(n)),
+        Item::Node(n) => out.push(node_typed_value_checked(n)?),
         Item::Array(a) => {
             for m in &a.members {
                 for x in m {

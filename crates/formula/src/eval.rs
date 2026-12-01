@@ -146,6 +146,7 @@ pub fn err(code: &str, msg: impl Into<String>) -> XError {
         "xbrlfe" => "http://xbrl.org/2008/formula/error",
         "xbrlve" => "http://xbrl.org/2008/variable/error",
         "xfie" => "http://www.xbrl.org/2008/function/instance/error",
+        "xffe" => "http://www.xbrl.org/2010/function/formula/error",
         _ => "http://xbrl.org/error",
     };
     if p == "err" {
@@ -158,7 +159,16 @@ impl<'a> Proc<'a> {
     pub fn new(dts: &'a Dts, inst: &'a Instance) -> Box<Proc<'a>> {
         let model = Model::load(dts);
         let (tree, map) = match inst.docs.first() {
-            Some(d) => xp::build_tree(d),
+            Some(d) => xp::build_tree_with(d, &|n| {
+                if n.attr(crossfoot_core::ns::XSI, "nil").is_some() {
+                    return None;
+                }
+                let e = dts.schemas.element(n.name())?;
+                e.default
+                    .as_ref()
+                    .or(e.fixed.as_ref())
+                    .map(|v| v.to_string())
+            }),
             None => {
                 let mut b = xt::TreeBuilder::new();
                 b.start_document();
@@ -231,7 +241,11 @@ impl<'a> Proc<'a> {
         {
             let mut types = tree.types.borrow_mut();
             for (fi, f) in facts.iter().enumerate() {
-                if f.tuple || f.nil {
+                if f.tuple {
+                    types.insert(f.x, AT::AnyType);
+                    continue;
+                }
+                if f.nil {
                     continue;
                 }
                 let _ = fi;
@@ -452,6 +466,8 @@ impl<'a> Proc<'a> {
         if let Some(s) = st {
             self.cur.set(s as *const EvalState);
         }
+        // the default context item is the input instance's xbrli:xbrl element (as Arelle)
+        let item = item.or_else(|| Some(self.root_item()));
         let r = x.evaluate(&mut ctx, item);
         self.cur.set(prev);
         self.depth.set(depth);
@@ -720,9 +736,42 @@ impl<'a> Proc<'a> {
         match vs.kind {
             SetKind::Existence => {
                 let node = self.res_node(vs.res);
+                // the test and messages see parameters only, not the variable-set variables
+                let mut g: HashMap<XQ, usize> = HashMap::new();
+                let mut names: Vec<QName> = Vec::new();
+                let mut vals: Vec<Option<Rc<Seq>>> = Vec::new();
+                for (i, n) in st.scope.names.iter().enumerate() {
+                    if vs.vars.iter().any(|v| {
+                        &v.name == n
+                            && !self
+                                .dts
+                                .resource(v.target)
+                                .element
+                                .is(NS_VARIABLE, "parameter")
+                    }) {
+                        continue;
+                    }
+                    g.insert(xp::xq(n), names.len());
+                    names.push(n.clone());
+                    vals.push(st.vals[i].clone());
+                }
+                let mut st = EvalState {
+                    vsi: 3_000_000 + vsi,
+                    scope: Rc::new(Scope {
+                        globals: Rc::new(g),
+                        names,
+                    }),
+                    vals,
+                    bindings: Vec::new(),
+                    uaf: HashMap::new(),
+                    evals: Vec::new(),
+                    exist_count: st.exist_count,
+                    sat: st.sat,
+                    unsat: st.unsat,
+                    messages: std::mem::take(&mut st.messages),
+                };
                 let result = match node.att("test") {
                     Some(t) => {
-                        st.bindings.clear();
                         match self.eval_bool(
                             Some(&st),
                             node,

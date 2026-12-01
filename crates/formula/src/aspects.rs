@@ -143,6 +143,7 @@ pub fn xml_eq(a: Node<'_>, b: Node<'_>) -> bool {
                 match ba.iter().find(|y| y.name == x.name) {
                     Some(y)
                         if y.value.trim() == x.value.trim()
+                            || num_eq(&x.value, &y.value)
                             || qname_attr_eq(a, &x.value, b, &y.value) => {}
                     _ => return false,
                 }
@@ -161,6 +162,13 @@ pub fn xml_eq(a: Node<'_>, b: Node<'_>) -> bool {
             ac.iter().zip(bc.iter()).all(|(x, y)| xml_eq(*x, *y))
         }
         _ => true,
+    }
+}
+
+fn num_eq(a: &str, b: &str) -> bool {
+    match (a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
+        (Ok(x), Ok(y)) => x == y && !x.is_nan(),
+        _ => false,
     }
 }
 

@@ -378,6 +378,20 @@ pub fn dt_compare(x: &DT, y: &DT, prim: AT, implicit_tz: i16) -> Ordering {
     }
 }
 
+/// Typed value of a node, raising FOTY0012 for elements annotated as element-only content
+/// (hosts mark those with `AT::AnyType`, e.g. XBRL tuples).
+pub fn node_typed_value_checked(n: &NodeRef) -> crate::error::XResult<Atomic> {
+    if n.kind() == NodeKind::Element
+        && n.doc.types.borrow().get(&n.idx).copied() == Some(AT::AnyType)
+    {
+        return Err(crate::error::XError::new(
+            "FOTY0012",
+            "element with element-only content has no typed value",
+        ));
+    }
+    Ok(node_typed_value(n))
+}
+
 /// Typed value (atomization) of a node: schema-less, so untypedAtomic (or string for
 /// comments/PIs, anyURI-less namespace nodes as string).
 pub fn node_typed_value(n: &NodeRef) -> Atomic {
@@ -409,6 +423,7 @@ pub fn node_typed_value(n: &NodeRef) -> Atomic {
                         l,
                     ))
                 }
+                Some(AT::AnyType) => Atomic::Untyped(n.string_value_rc()),
                 Some(t) => crate::xdm::atomic::cast_from_string(&n.string_value(), t, None)
                     .unwrap_or_else(|_| Atomic::Untyped(n.string_value_rc())),
                 None => Atomic::Untyped(n.string_value_rc()),

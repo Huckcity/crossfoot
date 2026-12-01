@@ -45,16 +45,44 @@ pub enum KindTest {
     Namespace,
 }
 
-fn type_ok_element(t: &Option<QName>) -> bool {
-    match t {
-        None => true,
-        Some(q) => q.ns_str() == super::atomic::XS && matches!(&*q.local, "untyped" | "anyType"),
-    }
+/// Type annotation of a node (set by hosts that know the schema, e.g. XBRL facts).
+fn annotation(n: &NodeRef) -> Option<super::atomic::AT> {
+    n.doc.types.borrow().get(&n.idx).copied()
 }
-fn type_ok_attr(t: &Option<QName>) -> bool {
+
+fn annotated_ok(n: &NodeRef, q: &QName) -> Option<bool> {
+    let at = annotation(n)?;
+    if q.ns_str() != super::atomic::XS {
+        return Some(false);
+    }
+    if matches!(&*q.local, "anyType" | "anySimpleType" | "anyAtomicType") {
+        return Some(true);
+    }
+    Some(
+        super::atomic::AT::from_local(&q.local)
+            .map(|b| at.derives_from(b))
+            .unwrap_or(false),
+    )
+}
+
+fn type_ok_element(t: &Option<QName>, n: &NodeRef) -> bool {
     match t {
         None => true,
         Some(q) => {
+            if let Some(ok) = annotated_ok(n, q) {
+                return ok;
+            }
+            q.ns_str() == super::atomic::XS && matches!(&*q.local, "untyped" | "anyType")
+        }
+    }
+}
+fn type_ok_attr(t: &Option<QName>, n: &NodeRef) -> bool {
+    match t {
+        None => true,
+        Some(q) => {
+            if let Some(ok) = annotated_ok(n, q) {
+                return ok;
+            }
             q.ns_str() == super::atomic::XS
                 && matches!(
                     &*q.local,
@@ -101,7 +129,7 @@ impl KindTest {
                         .as_ref()
                         .map(|t| t.matches(n.name_ref()))
                         .unwrap_or(true)
-                    && type_ok_element(ty)
+                    && type_ok_element(ty, n)
             }
             KindTest::Attribute(name, ty) => {
                 k == NodeKind::Attribute
@@ -109,7 +137,7 @@ impl KindTest {
                         .as_ref()
                         .map(|t| t.matches(n.name_ref()))
                         .unwrap_or(true)
-                    && type_ok_attr(ty)
+                    && type_ok_attr(ty, n)
             }
             KindTest::SchemaElement(_) | KindTest::SchemaAttribute(_) => false,
             KindTest::PI(name) => {
