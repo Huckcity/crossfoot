@@ -592,6 +592,17 @@ impl Engine {
             out.extend(crossfoot_formula::validate_linkbases(dts));
         }
         for inst in &loaded.instances {
+            if !covered_by_dts(dts, inst) {
+                out.push(Diagnostic::info(
+                    "crossfoot:targetNotValidated",
+                    format!(
+                        "inline target {} references a taxonomy outside the loaded DTS; its \
+                         facts are not validated or dumped (load it as its own report)",
+                        target_of(inst).unwrap_or_default()
+                    ),
+                ));
+                continue;
+            }
             if opts.xbrl21 {
                 out.extend(crossfoot_instance::validate(dts, inst));
             }
@@ -657,7 +668,11 @@ impl Engine {
     /// Canonical dump (facts of every instance + error codes) for the end-to-end judge.
     pub fn dump(&self, loaded: &Loaded, diags: &[Diagnostic]) -> canonical::CanonDump {
         let mut facts = Vec::new();
-        for inst in &loaded.instances {
+        for inst in loaded
+            .instances
+            .iter()
+            .filter(|i| covered_by_dts(&loaded.dts, i))
+        {
             facts.extend(canonical::dump(&loaded.dts, inst));
         }
         facts.sort();
@@ -774,6 +789,30 @@ fn clone_instance(i: &Instance) -> Instance {
     }
 }
 
+fn target_of(inst: &Instance) -> Option<String> {
+    match &inst.source {
+        crossfoot_core::InstanceSource::Inline { target, .. } => {
+            target.as_ref().map(|t| t.to_string())
+        }
+        _ => None,
+    }
+}
+
+/// The DTS is discovered from the default target's references (what Arelle loads). An
+/// instance of another ix target whose own references are not all in that DTS (a filing
+/// carrying a second report against a different taxonomy, e.g. Danish ESEF filings with a
+/// `DKGAAP` target) cannot be validated against it: Arelle ignores such targets, and so do
+/// validation and the canonical dump.
+pub fn covered_by_dts(dts: &Dts, inst: &Instance) -> bool {
+    if target_of(inst).is_none() {
+        return true;
+    }
+    inst.schema_refs
+        .iter()
+        .chain(inst.linkbase_refs.iter())
+        .all(|r| dts.doc_by_uri(r.split('#').next().unwrap_or(r)).is_some())
+}
+
 pub fn path_or_uri(s: &str) -> String {
     if crossfoot_core::xml::has_scheme(s) {
         s.to_string()
@@ -830,6 +869,54 @@ mod tests {
             .iter()
             .filter(|d| &*d.code == "IOerror" && d.message.contains("xsi:schemaLocation"))
             .count()
+    }
+
+    #[test]
+    fn target_with_its_own_taxonomy_is_not_validated_against_the_default_dts() {
+        let d = tmpdir("targets");
+        std::fs::write(
+            d.join("a.xsd"),
+            r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xbrli="http://www.xbrl.org/2003/instance"
+ targetNamespace="http://a" elementFormDefault="qualified">
+<xs:import namespace="http://www.xbrl.org/2003/instance" schemaLocation="http://www.xbrl.org/2003/xbrl-instance-2003-12-31.xsd"/>
+<xs:element name="X" id="a_X" type="xbrli:stringItemType" substitutionGroup="xbrli:item" xbrli:periodType="duration"/>
+</xs:schema>"#,
+        )
+        .unwrap();
+        let f = d.join("report.html");
+        std::fs::write(
+            &f,
+            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+ xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:a="http://a" xmlns:b="http://b">
+<head><title>t</title></head><body><div style="display:none"><ix:header>
+<ix:references><link:schemaRef xlink:type="simple" xlink:href="a.xsd"/></ix:references>
+<ix:references target="OTHER"><link:schemaRef xlink:type="simple" xlink:href="missing-b.xsd"/></ix:references>
+<ix:resources><xbrli:context id="c"><xbrli:entity><xbrli:identifier scheme="http://s">1</xbrli:identifier></xbrli:entity>
+<xbrli:period><xbrli:startDate>2024-01-01</xbrli:startDate><xbrli:endDate>2024-12-31</xbrli:endDate></xbrli:period></xbrli:context></ix:resources>
+</ix:header></div>
+<ix:nonNumeric name="a:X" contextRef="c">x</ix:nonNumeric>
+<ix:nonNumeric name="b:Y" contextRef="c" target="OTHER">y</ix:nonNumeric>
+</body></html>"#,
+        )
+        .unwrap();
+        let engine = Engine::new(Arc::new(default_resolver(&[])));
+        let loaded = engine.load(&[path_or_uri(&f.to_string_lossy())]);
+        assert_eq!(loaded.instances.len(), 2);
+        let diags = engine.validate(&loaded, &ValidateOptions::default());
+        assert!(
+            !diags
+                .iter()
+                .any(|x| &*x.code == "xbrl.4.6:undeclaredElement"),
+            "{:?}",
+            diags
+        );
+        assert!(diags
+            .iter()
+            .any(|x| &*x.code == "crossfoot:targetNotValidated"));
+        let dump = engine.dump(&loaded, &diags);
+        assert_eq!(dump.facts.len(), 1);
+        assert_eq!(dump.facts[0].c, "{http://a}X");
     }
 
     #[test]
