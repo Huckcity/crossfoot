@@ -211,7 +211,8 @@ fn parse_ym(s: &str) -> Option<(i128, u32)> {
 
 /// Parse a collapsed lexical value of the given kind.
 pub fn parse(kind: DtKind, s: &str) -> Option<Dt> {
-    if s.is_empty() || s.contains(' ') {
+    // the date/time lexical spaces are ASCII; this also keeps byte slicing below safe
+    if s.is_empty() || s.contains(' ') || !s.is_ascii() {
         return None;
     }
     let (body, tz) = split_tz(s)?;
@@ -442,6 +443,9 @@ fn duration_parts<'a>(s: &'a str, order: &[char]) -> Option<Vec<(&'a str, char)>
 
 /// Parse the duration lexical space `-?PnYnMnDTnHnMnS`.
 pub fn parse_duration(v: &str) -> Option<Dur> {
+    if !v.is_ascii() {
+        return None;
+    }
     let (neg, s) = match v.strip_prefix('-') {
         Some(r) => (true, r),
         None => (false, v),
