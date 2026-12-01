@@ -118,6 +118,9 @@ pub struct Proc<'a> {
     pub cache: RefCell<HashMap<(usize, usize, u32, String), Rc<XPath>>>,
     pub cur: Cell<*const EvalState>,
     pub depth: Cell<usize>,
+    /// Externally supplied parameter values: Clark name → XPath expression.
+    pub overrides: HashMap<String, String>,
+    pub max_evaluations: usize,
 }
 
 /// Extension hook: dispatches XPath extension-function calls to the processor.
@@ -232,7 +235,12 @@ impl<'a> Proc<'a> {
                     continue;
                 }
                 let _ = fi;
-                if let Some(at) = concept_atomic_type(dts, &f.concept) {
+                let at = concept_atomic_type(dts, &f.concept).or_else(|| {
+                    let t = dts.concept(&f.concept)?.type_name.clone()?;
+                    let v = inst.facts[f.fid].value.as_deref()?;
+                    union_member_atomic(dts, &t, v.trim(), 0)
+                });
+                if let Some(at) = at {
                     types.insert(f.x, at);
                 }
             }
@@ -318,6 +326,8 @@ impl<'a> Proc<'a> {
             cache: RefCell::new(HashMap::new()),
             cur: Cell::new(std::ptr::null()),
             depth: Cell::new(0),
+            overrides: HashMap::new(),
+            max_evaluations: 0,
         });
         let ptr = &*p as *const Proc<'_> as *const ();
         *p.ext.borrow_mut() = Some(Rc::new(FormulaExt { p: ptr }));
@@ -544,7 +554,9 @@ impl<'a> Proc<'a> {
                 if self.params.borrow().contains_key(&p.name) {
                     continue;
                 }
-                let v = match &p.select {
+                let over = self.overrides.get(&p.name.clark()).cloned();
+                let sel = over.as_ref().or(p.select.as_ref());
+                let v = match sel {
                     Some(sel) => match self.eval_expr(None, node, sel, Some(self.root_item())) {
                         Ok(v) => v,
                         Err(e) => {
@@ -1192,6 +1204,55 @@ pub fn concept_atomic_type(dts: &Dts, concept: &QName) -> Option<AT> {
     let c = dts.concept(concept)?;
     let t = c.type_name.as_ref()?;
     type_atomic(dts, t)
+}
+
+/// For a type derived from a union (e.g. `xbrli:dateUnion`), the atomic type of the first
+/// member type that accepts `lexical`.
+pub fn union_member_atomic(dts: &Dts, ty: &QName, lexical: &str, depth: u32) -> Option<AT> {
+    if depth > 8 {
+        return None;
+    }
+    let mut cur = Some(ty.clone());
+    let mut guard = 0;
+    while let Some(t) = cur {
+        guard += 1;
+        if guard > 64 {
+            return None;
+        }
+        if let Some(td) = dts.schemas.types.get(&t) {
+            if td.derivation == crossfoot_core::xsd::Derivation::Union && td.doc != usize::MAX {
+                let doc = dts.schemas.doc(td.doc);
+                let n = doc.node(td.node);
+                let u = n.elements().find(|c| {
+                    &*c.name().ns == "http://www.w3.org/2001/XMLSchema" && c.local() == "union"
+                })?;
+                let mut members: Vec<QName> = Vec::new();
+                if let Some(m) = u.att("memberTypes") {
+                    for lex in m.split_whitespace() {
+                        if let Some(q) = xp::resolve_qname(u, lex) {
+                            members.push(q);
+                        }
+                    }
+                }
+                for st in u.elements() {
+                    if let Some(r) = st.elements().find(|c| c.local() == "restriction") {
+                        if let Some(q) = r.att("base").and_then(|b| xp::resolve_qname(r, b)) {
+                            members.push(q);
+                        }
+                    }
+                }
+                for m in members {
+                    if dts.schemas.validate_simple(&m, lexical, None).is_ok() {
+                        return type_atomic(dts, &m)
+                            .or_else(|| union_member_atomic(dts, &m, lexical, depth + 1));
+                    }
+                }
+                return None;
+            }
+        }
+        cur = dts.schemas.base_of(&t);
+    }
+    None
 }
 
 pub fn element_atomic_type(dts: &Dts, el: &QName) -> Option<AT> {

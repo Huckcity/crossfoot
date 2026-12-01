@@ -28,6 +28,34 @@ pub struct FormulaOptions {
     pub max_evaluations: usize,
 }
 
+impl FormulaOptions {
+    /// Options carrying typed parameter values supplied by an application: (Clark name,
+    /// datatype Clark name, lexical value). Each becomes a constructor call
+    /// (`Q{ns}type('value')`) evaluated in place of the parameter's `select`.
+    pub fn with_typed_parameters(params: &[(String, String, String)]) -> FormulaOptions {
+        FormulaOptions {
+            parameters: params
+                .iter()
+                .map(|(n, t, v)| (n.clone(), typed_parameter_expr(t, v)))
+                .collect(),
+            ..Default::default()
+        }
+    }
+}
+
+/// XPath expression for a typed external parameter value.
+pub fn typed_parameter_expr(datatype: &str, value: &str) -> String {
+    let lit = format!("'{}'", value.replace('\'', "''"));
+    let t = datatype.trim();
+    if t.is_empty() {
+        return lit;
+    }
+    match t.strip_prefix('{').and_then(|r| r.split_once('}')) {
+        Some((ns, local)) => format!("Q{{{}}}{}({})", ns, local, lit),
+        None => format!("{}({})", t, lit),
+    }
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct AssertionResult {
     pub assertion: String,
@@ -65,14 +93,16 @@ pub fn validate_linkbases(dts: &Dts) -> Vec<Diagnostic> {
 }
 
 /// Evaluate all formulas and assertions of the DTS against an instance.
-pub fn run(dts: &Dts, inst: &Instance, _opts: &FormulaOptions) -> FormulaResult {
+pub fn run(dts: &Dts, inst: &Instance, opts: &FormulaOptions) -> FormulaResult {
     if !has_formula(dts) {
         return FormulaResult::default();
     }
     if statics::validate(dts).iter().any(|d| d.is_error()) {
         return FormulaResult::default();
     }
-    let p = eval::Proc::new(dts, inst);
+    let mut p = eval::Proc::new(dts, inst);
+    p.overrides = opts.parameters.iter().cloned().collect();
+    p.max_evaluations = opts.max_evaluations;
     p.run();
     let mut res = FormulaResult {
         diags: p.diags.borrow().clone(),

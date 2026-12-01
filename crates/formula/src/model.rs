@@ -151,9 +151,11 @@ impl Model {
                     preconditions: vec![],
                 });
             } else if el.is(NS_VARIABLE, "parameter") {
+                // parameter names are ordinary QNames: an unprefixed name takes the default
+                // namespace (conformance 22020 V-06)
                 let name = node
                     .att("name")
-                    .and_then(|n| xp::resolve_qname_nodefault(node, n))
+                    .and_then(|n| xp::resolve_qname(node, n))
                     .unwrap_or_else(|| QName::new("", ""));
                 m.params.push(Param {
                     res: rid,

@@ -20,6 +20,9 @@ pub struct ValidateOptions {
     pub calc: Option<CalcMode>,
     pub inline: bool,
     pub formula: bool,
+    /// Formula parameters supplied by the caller: (Clark name, datatype Clark name, lexical
+    /// value). They override the parameters' `select` expressions.
+    pub formula_parameters: Vec<(String, String, String)>,
     /// Table Linkbase: static checks, then table resolution against the instance.
     pub table: bool,
     /// Filing rule packs by name (`esef`, `uk`, `efm`).
@@ -34,6 +37,7 @@ impl Default for ValidateOptions {
             calc: Some(CalcMode::Xbrl21),
             inline: true,
             formula: false,
+            formula_parameters: vec![],
             table: false,
             rules: vec![],
         }
@@ -451,7 +455,16 @@ impl Engine {
                 out.extend(crossfoot_calc::validate(dts, inst, mode));
             }
             if opts.formula {
-                out.extend(crossfoot_formula::run(dts, inst, &Default::default()).diags);
+                out.extend(
+                    crossfoot_formula::run(
+                        dts,
+                        inst,
+                        &crossfoot_formula::FormulaOptions::with_typed_parameters(
+                            &opts.formula_parameters,
+                        ),
+                    )
+                    .diags,
+                );
             }
         }
         if opts.table {

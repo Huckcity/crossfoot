@@ -83,6 +83,9 @@ struct Variation {
     ignore_codes: Vec<String>,
     /// All expected outputs with their ix target (inline multi-target variations).
     expected_targets: Vec<(Option<String>, String)>,
+    /// Formula parameters from `<data><parameter name= datatype= value=>` (Clark name,
+    /// datatype Clark name, lexical value).
+    parameters: Vec<(String, String, String)>,
     /// Raw `<result>` text for workstreams (assertion counts, table outputs).
     result_xml: String,
 }
@@ -186,8 +189,30 @@ fn variations(tc: &Path) -> Vec<Variation> {
             .unwrap_or_default();
         let mut entries = Vec::new();
         let mut all = Vec::new();
+        let mut parameters = Vec::new();
         if let Some(data) = el_local(v, "data").next() {
             for d in data.elements() {
+                if d.local() == "parameter" {
+                    // formula parameters supplied by the test driver: Clark name, datatype, value
+                    let clark = |lex: &str| {
+                        let lex = lex.trim();
+                        let (p, l) = lex.split_once(':').unwrap_or(("", lex));
+                        let ns = d.lookup_namespace(p).unwrap_or("");
+                        if ns.is_empty() {
+                            l.to_string()
+                        } else {
+                            format!("{{{}}}{}", ns, l)
+                        }
+                    };
+                    if let Some(n) = d.att("name") {
+                        parameters.push((
+                            clark(n),
+                            d.att("datatype").map(clark).unwrap_or_default(),
+                            d.att("value").unwrap_or("").to_string(),
+                        ));
+                    }
+                    continue;
+                }
                 let f = d.string_value().trim().to_string();
                 if f.is_empty() {
                     continue;
@@ -267,6 +292,7 @@ fn variations(tc: &Path) -> Vec<Variation> {
             expected_instance,
             expected_targets,
             ignore_codes,
+            parameters,
             result_xml,
         });
     }
@@ -289,7 +315,8 @@ fn options(mode: &str) -> ValidateOptions {
 
 fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
     let t0 = Instant::now();
-    let opts = options(mode);
+    let mut opts = options(mode);
+    opts.formula_parameters = v.parameters.clone();
     let res = std::panic::catch_unwind(AssertUnwindSafe(|| {
         let loaded = engine.load(&v.entries);
         let mut diags = engine.validate(&loaded, &opts);
@@ -331,7 +358,9 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
             let dir = std::path::Path::new(&v.testcase)
                 .parent()
                 .unwrap_or(std::path::Path::new("."));
-            if let Some((ok, n)) = formula_check::check(engine, &loaded, &v.result_xml, dir) {
+            if let Some((ok, n)) =
+                formula_check::check(engine, &loaded, &v.result_xml, dir, &v.parameters)
+            {
                 if !ok {
                     output_ok = false;
                     note = n;

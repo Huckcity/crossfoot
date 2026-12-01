@@ -20,6 +20,7 @@ pub fn check(
     loaded: &Loaded,
     result_xml: &str,
     testcase_dir: &std::path::Path,
+    parameters: &[(String, String, String)],
 ) -> Option<(bool, String)> {
     let doc = crossfoot_core::xml::parse_str("result.xml", result_xml).ok()?;
     let root = doc.document_element()?;
@@ -53,9 +54,37 @@ pub fn check(
         return None;
     }
     let result = match loaded.instances.first() {
-        Some(inst) => crossfoot_formula::run(&loaded.dts, inst, &Default::default()),
+        Some(inst) => crossfoot_formula::run(
+            &loaded.dts,
+            inst,
+            &crossfoot_formula::FormulaOptions::with_typed_parameters(parameters),
+        ),
         None => crossfoot_formula::FormulaResult::default(),
     };
+    let uri = loaded
+        .instances
+        .first()
+        .and_then(|i| i.docs.first())
+        .map(|d| d.uri.to_string())
+        .unwrap_or_default();
+    if std::env::var("CROSSFOOT_FORMULA_DEBUG")
+        .map(|v| uri.contains(&v))
+        .unwrap_or(false)
+    {
+        eprintln!("== {}", uri);
+        for d in &result.diags {
+            eprintln!("  diag {}", d);
+        }
+        for a in &result.assertions {
+            eprintln!(
+                "  assertion {} {:?} {}/{} {:?}",
+                a.assertion, a.id, a.satisfied, a.not_satisfied, a.messages
+            );
+        }
+        if let Some(o) = &result.output_instance {
+            eprintln!("{}", o);
+        }
+    }
     let mut notes: Vec<String> = Vec::new();
     for (id, s, n) in &counts {
         let (gs, gn) = result

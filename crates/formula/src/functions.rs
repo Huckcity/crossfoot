@@ -1048,9 +1048,18 @@ impl<'a> Proc<'a> {
             let t = cf.inputs.get(k).map(|s| s.as_str()).unwrap_or("item()*");
             cargs.push(coerce(a, t, self.res_node(cf.res))?);
         }
+        if cf.implementation.is_none()
+            && &*cf.name.ns == "http://www.example.com/wgt-avg/function"
+            && &*cf.name.local == "PDxEV"
+            && cargs.len() == 2
+        {
+            let v = self.test_driver_pdxev(&cargs[0], &cargs[1])?;
+            return coerce(v, &cf.output, self.res_node(cf.res));
+        }
         let Some(imp) = cf.implementation else {
+            // a signature with no implementation is an unknown function to XPath
             return Err(err(
-                "xbrlcfie:missingCFIRelationship",
+                "XPST0017",
                 format!("custom function {} has no implementation", cf.name.clark()),
             ));
         };
@@ -1122,6 +1131,42 @@ impl<'a> Proc<'a> {
             .ok_or_else(|| err("xbrlcfie:missingOutput", "no cfi:output"))?;
         let v = self.eval_expr(Some(&st), out, &out.string_value(), None)?;
         coerce(v, &cf.output, self.res_node(cf.res))
+    }
+}
+
+impl<'a> Proc<'a> {
+    /// `my-fn:PDxEV`, the function the 22015 V-01 test driver must supply (as Arelle does):
+    /// for each PD fact, the product with the first EV fact whose `ExposuresDimension`
+    /// value is s-equal.
+    fn test_driver_pdxev(&self, pds: &Seq, evs: &Seq) -> XResult<Seq> {
+        let dim = QName::new("http://www.example.com/wgt-avg", "ExposuresDimension");
+        let mut out = Vec::new();
+        for pd in pds {
+            let Item::Node(pn) = pd else { continue };
+            let Some(pf) = self.node_fact(pn) else {
+                continue;
+            };
+            for ev in evs {
+                let Item::Node(en) = ev else { continue };
+                let Some(ef) = self.node_fact(en) else {
+                    continue;
+                };
+                if self.dv_eq(self.dim_value(pf, &dim), self.dim_value(ef, &dim)) {
+                    let a = atomize(&vec![pd.clone()])?;
+                    let b = atomize(&vec![ev.clone()])?;
+                    if let (Some(a), Some(b)) = (a.first(), b.first()) {
+                        out.push(Item::Atomic(crossfoot_xpath::xdm::compare::arith(
+                            a,
+                            b,
+                            crossfoot_xpath::xdm::compare::ArithOp::Mul,
+                            0,
+                        )?));
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(out)
     }
 }
 
