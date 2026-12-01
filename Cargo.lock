@@ -228,7 +228,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "crossfoot"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot-calc",
  "crossfoot-core",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -260,7 +260,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-calc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot-core",
  "crossfoot-instance",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot-xml",
  "crossfoot-xsd",
@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-dimensions"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot-core",
  "indexmap",
@@ -305,7 +305,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-dts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot-core",
  "indexmap",
@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-formula"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot",
  "crossfoot-core",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-inline"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot-core",
  "crossfoot-instance",
@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-instance"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot-core",
  "crossfoot-dts",
@@ -345,7 +345,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-licence"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "ed25519-dalek",
@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-oim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot",
  "crossfoot-core",
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot",
  "crossfoot-core",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-table"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot-core",
  "crossfoot-xpath",
@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot",
  "crossfoot-core",
@@ -398,14 +398,14 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-xml"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "crossfoot-xpath"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "unicode-blocks",
  "unicode-general-category",
@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "crossfoot-xsd"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossfoot-xml",
  "num-bigint",
