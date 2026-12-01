@@ -245,9 +245,6 @@ impl<'a> Proc<'a> {
                     types.insert(f.x, AT::AnyType);
                     continue;
                 }
-                if f.nil {
-                    continue;
-                }
                 let _ = fi;
                 let at = concept_atomic_type(dts, &f.concept).or_else(|| {
                     let t = dts.concept(&f.concept)?.type_name.clone()?;
@@ -1057,9 +1054,8 @@ impl<'a> Proc<'a> {
         }
         if consider_fallback {
             let v = self.eval_expr(Some(st), node, fallback.unwrap(), None)?;
-            if !v.is_empty() {
-                yields.push(Yield::Value(v));
-            }
+            // an empty fallback value still binds (to the empty sequence)
+            yields.push(Yield::Value(v));
         }
         Ok(yields)
     }

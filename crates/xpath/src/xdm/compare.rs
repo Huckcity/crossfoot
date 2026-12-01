@@ -379,17 +379,26 @@ pub fn dt_compare(x: &DT, y: &DT, prim: AT, implicit_tz: i16) -> Ordering {
 }
 
 /// Typed value of a node, raising FOTY0012 for elements annotated as element-only content
-/// (hosts mark those with `AT::AnyType`, e.g. XBRL tuples).
-pub fn node_typed_value_checked(n: &NodeRef) -> crate::error::XResult<Atomic> {
-    if n.kind() == NodeKind::Element
-        && n.doc.types.borrow().get(&n.idx).copied() == Some(AT::AnyType)
-    {
-        return Err(crate::error::XError::new(
-            "FOTY0012",
-            "element with element-only content has no typed value",
-        ));
+/// (hosts mark those with `AT::AnyType`, e.g. XBRL tuples). An annotated (schema-validated)
+/// element with `xsi:nil="true"` is nilled: its typed value is the empty sequence.
+pub fn node_typed_value_checked(n: &NodeRef) -> crate::error::XResult<Option<Atomic>> {
+    if n.kind() == NodeKind::Element {
+        let t = n.doc.types.borrow().get(&n.idx).copied();
+        if t == Some(AT::AnyType) {
+            return Err(crate::error::XError::new(
+                "FOTY0012",
+                "element with element-only content has no typed value",
+            ));
+        }
+        if t.is_some()
+            && n.attribute("http://www.w3.org/2001/XMLSchema-instance", "nil")
+                .map(|a| matches!(a.value().trim(), "true" | "1"))
+                .unwrap_or(false)
+        {
+            return Ok(None);
+        }
     }
-    Ok(node_typed_value(n))
+    Ok(Some(node_typed_value(n)))
 }
 
 /// Typed value (atomization) of a node: schema-less, so untypedAtomic (or string for

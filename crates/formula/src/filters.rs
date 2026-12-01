@@ -725,12 +725,23 @@ impl<'a> Proc<'a> {
                     else {
                         return Ok(false);
                     };
-                    let Some(of) = self.bound_fact(st, &var) else {
+                    // the location is evaluated on the candidate fact; it matches when the
+                    // result contains the variable's fact(s)
+                    let Some(b) = st
+                        .bindings
+                        .iter()
+                        .rev()
+                        .find(|b| b.name == var && b.kind == VKind::Fact && !b.fallback)
+                    else {
                         return Ok(false);
                     };
+                    let targets: Vec<u32> = b.seq.iter().map(|f| self.facts[*f].x).collect();
+                    if targets.is_empty() {
+                        return Ok(false);
+                    }
                     let loc = n.att("location").unwrap_or(".");
-                    let r = self.eval_expr(Some(st), n, loc, Some(self.fact_item(of)))?;
-                    Ok(r.iter().any(|i| matches!(i, Item::Node(x) if x.idx == fi.x && std::rc::Rc::ptr_eq(&x.doc, &self.tree))))
+                    let r = self.eval_expr(Some(st), n, loc, item())?;
+                    Ok(r.iter().any(|i| matches!(i, Item::Node(x) if targets.contains(&x.idx) && std::rc::Rc::ptr_eq(&x.doc, &self.tree))))
                 }
                 _ => Ok(false),
             },

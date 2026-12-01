@@ -816,7 +816,19 @@ impl<'a> Proc<'a> {
                         ) {
                             (true, Some(d)) if &*q.local == "priority" => Item::int(d.to_i128()),
                             (true, Some(d)) => Item::decimal(d),
-                            _ => Item::Atomic(Atomic::Untyped(Rc::from(v))),
+                            _ => {
+                                // typed by the attribute's schema declaration when known
+                                let at = self
+                                    .dts
+                                    .schemas
+                                    .attribute(&q)
+                                    .and_then(|ad| ad.type_name.as_ref())
+                                    .and_then(|t| crate::eval::type_atomic(self.dts, t));
+                                match at.and_then(|at| cast_from_string(v.trim(), at, None).ok()) {
+                                    Some(x) => Item::Atomic(x),
+                                    None => Item::Atomic(Atomic::Untyped(Rc::from(v))),
+                                }
+                            }
                         }
                     })
                     .into_iter()
@@ -840,10 +852,11 @@ impl<'a> Proc<'a> {
                     .dts
                     .relationships(&ar, if lr.is_empty() { None } else { Some(&lr) })
                 {
-                    if let Endpoint::Concept(q) = &r.from {
-                        if self.dts.concept(q).map(|c| !c.is_abstract).unwrap_or(false)
-                            && !out.contains(q)
-                        {
+                    if let (Endpoint::Concept(q), Endpoint::Concept(t)) = (&r.from, &r.to) {
+                        let concrete = |c: &QName| {
+                            self.dts.concept(c).map(|c| !c.is_abstract).unwrap_or(false)
+                        };
+                        if concrete(q) && concrete(t) && !out.contains(q) {
                             out.push(q.clone());
                         }
                     }
