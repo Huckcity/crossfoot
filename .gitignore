@@ -6,3 +6,4 @@ bench/out/
 *.profraw
 node_modules/
 .claude/
+__pycache__/
