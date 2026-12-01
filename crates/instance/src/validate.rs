@@ -54,6 +54,7 @@ pub fn validate(dts: &Dts, inst: &Instance) -> Vec<Diagnostic> {
     check_essence_alias(dts, inst, &mut out);
     check_requires_element(dts, inst, &mut out);
     check_explicit_member_values(inst, &mut out);
+    out.extend(crate::enumerations::validate_facts(dts, inst));
     out
 }
 

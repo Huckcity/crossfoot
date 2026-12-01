@@ -41,6 +41,11 @@ const SUITES: &[Suite] = &[
     Suite { name: "utr", index: "utr-structure-conf-cr-2013-11-18/conf/utr-structure/index.xml", mode: "utr" },
     Suite { name: "xsd", index: "xsdtests/index.xml", mode: "xbrl21" },
     Suite { name: "esef", index: "esef_conformance_suite_2024/esef_conformance_suite_2024/index_inline_xbrl.xml", mode: "esef" },
+    // XBRL Versioning 1.0: consumption = validate the shipped reports; creation = generate a
+    // report from the two DTSes and compare its event kinds with the shipped report's.
+    Suite { name: "versioning", index: "versioning-conformance-suite-2011-10-19/conf/consumption-testcases-index.xml", mode: "versioning" },
+    Suite { name: "versioning-creation", index: "versioning-conformance-suite-2011-10-19/conf/creation-testcases-index.xml", mode: "versioning-creation" },
+    Suite { name: "enumerations", index: "extensible-enumerations-CONF-2014-10-29/extensible-enumerations-CONF-2014-10-29/enumerations-index.xml", mode: "enumerations" },
 ];
 
 #[derive(Parser)]
@@ -88,6 +93,8 @@ struct Variation {
     parameters: Vec<(String, String, String)>,
     /// Raw `<result>` text for workstreams (assertion counts, table outputs).
     result_xml: String,
+    /// `<versioningReport>` (data or result), absolute URI.
+    versioning_report: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -190,6 +197,7 @@ fn variations(tc: &Path) -> Vec<Variation> {
         let mut entries = Vec::new();
         let mut all = Vec::new();
         let mut parameters = Vec::new();
+        let mut versioning_report = None;
         if let Some(data) = el_local(v, "data").next() {
             for d in data.elements() {
                 if d.local() == "parameter" {
@@ -219,6 +227,10 @@ fn variations(tc: &Path) -> Vec<Variation> {
                 }
                 let p = crossfoot_core::resolve::path_to_uri(&dir.join(&f));
                 let kind = d.local();
+                if kind == "versioningReport" {
+                    versioning_report = Some(p);
+                    continue;
+                }
                 if !matches!(
                     kind,
                     "instance" | "xsd" | "schema" | "linkbase" | "taxonomyPackage"
@@ -268,6 +280,12 @@ fn variations(tc: &Path) -> Vec<Variation> {
             for e in el_local(r, "ignore-error") {
                 ignore_codes.push(e.string_value().trim().to_string());
             }
+            for e in el_local(r, "versioningReport") {
+                let f = e.string_value().trim().to_string();
+                if !f.is_empty() {
+                    versioning_report = Some(crossfoot_core::resolve::path_to_uri(&dir.join(f)));
+                }
+            }
             for i in el_local(r, "instance") {
                 let f = i.string_value().trim().to_string();
                 if !f.is_empty() {
@@ -294,6 +312,7 @@ fn variations(tc: &Path) -> Vec<Variation> {
             ignore_codes,
             parameters,
             result_xml,
+            versioning_report,
         });
     }
     out
@@ -318,8 +337,15 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
     let mut opts = options(mode);
     opts.formula_parameters = v.parameters.clone();
     let res = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        if mode == "versioning" || mode == "versioning-creation" {
+            return versioning_check(engine, v, mode);
+        }
         let loaded = engine.load(&v.entries);
         let mut diags = engine.validate(&loaded, &opts);
+        if mode == "enumerations" {
+            // taxonomy-level enumeration checks (engine wiring proposed in WORKSTREAMS.md)
+            diags.extend(crossfoot_instance::enumerations::validate_dts(&loaded.dts));
+        }
         let mut note = String::new();
         let mut output_ok = true;
         if let Some(exp) = &v.expected_instance {
@@ -454,6 +480,136 @@ fn run_one(engine: &Engine, v: &Variation, mode: &str) -> Outcome {
                 millis,
             }
         }
+    }
+}
+
+/// Packaging repairs for the 2011 versioning suite (documented in the scoreboard notes):
+/// a testcase that names its report `x-report.xml` while the file is `x_report.xml` (names
+/// compared without `-`/`_` and case), and reports that use the standard versioning prefixes
+/// (`verrels`, `vercb`, ...) without declaring them get the declarations added. Returns `None`
+/// when no repair applies.
+fn repaired_report(uri: &str) -> Option<xml::Document> {
+    let path = crossfoot_core::resolve::uri_to_path(uri)?;
+    let norm = |s: &str| s.replace(['-', '_'], "").to_ascii_lowercase();
+    let mut real = path.clone();
+    if !path.exists() {
+        let want = norm(&path.file_name()?.to_string_lossy());
+        real = std::fs::read_dir(path.parent()?)
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                p.file_name()
+                    .map(|n| norm(&n.to_string_lossy()) == want)
+                    .unwrap_or(false)
+            })?;
+    }
+    let text = std::fs::read_to_string(&real).ok()?;
+    let real_uri = crossfoot_core::resolve::path_to_uri(&real);
+    if let Ok(d) = xml::parse_str(&real_uri, &text) {
+        return (real != path).then_some(d);
+    }
+    let decls = [
+        ("ver", "http://xbrl.org/2010/versioning-base"),
+        ("vercb", "http://xbrl.org/2010/versioning-concept-basic"),
+        ("verce", "http://xbrl.org/2010/versioning-concept-extended"),
+        (
+            "verrels",
+            "http://xbrl.org/2010/versioning-relationship-sets",
+        ),
+        ("veria", "http://xbrl.org/2010/versioning-instance-aspects"),
+    ];
+    let start = text.find("<report").or_else(|| text.find("<ver:report"))?;
+    let end = start + text[start..].find('>')?;
+    let head = &text[start..end];
+    let mut add = String::new();
+    for (p, u) in decls {
+        if !head.contains(&format!("xmlns:{}=", p)) && text.contains(&format!("<{}:", p)) {
+            add.push_str(&format!(" xmlns:{}=\"{}\"", p, u));
+        }
+    }
+    let fixed = format!("{}{}{}", &text[..end], add, &text[end..]);
+    xml::parse_str(&real_uri, &fixed).ok()
+}
+
+/// Versioning suites. Consumption: validate the variation's versioning report. Creation:
+/// generate a report from the from/to DTSes and compare the set of event kinds (local names)
+/// with the shipped report's (or, when that file is missing, the `expectedEvent` parameter).
+fn versioning_check(
+    engine: &Engine,
+    v: &Variation,
+    mode: &str,
+) -> (Vec<crossfoot_core::Diagnostic>, bool, String) {
+    use crossfoot_core::Diagnostic;
+    let Some(report) = &v.versioning_report else {
+        return (
+            vec![Diagnostic::error(
+                "runner:noReport",
+                "variation has no versioningReport",
+            )],
+            false,
+            String::new(),
+        );
+    };
+    if mode == "versioning" {
+        let diags = match repaired_report(report) {
+            Some(doc) => {
+                crossfoot_versioning::validate_parsed_report(&doc, &*engine.resolver, &engine.cache)
+            }
+            None => crossfoot_versioning::validate_report(report, &*engine.resolver, &engine.cache),
+        };
+        return (diags, true, String::new());
+    }
+    let expected_doc = engine.cache.get_or_parse(report, &*engine.resolver).ok();
+    let (from_e, to_e) = if v.entries.len() == 2 {
+        (vec![v.entries[0].clone()], vec![v.entries[1].clone()])
+    } else if let Some(d) = &expected_doc {
+        let side = |name: &str| -> Vec<String> {
+            d.document_element()
+                .and_then(|r| r.elements().find(|e| e.local() == name))
+                .map(|e| {
+                    e.elements()
+                        .filter_map(|s| {
+                            s.attr(crossfoot_core::ns::XLINK, "href")
+                                .map(|h| xml::resolve_uri(&s.base_uri(), h.trim()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        (side("fromDTS"), side("toDTS"))
+    } else {
+        return (vec![], false, "no from/to DTS".into());
+    };
+    let from = crossfoot_versioning::load_dts(&from_e, &*engine.resolver, &engine.cache);
+    let to = crossfoot_versioning::load_dts(&to_e, &*engine.resolver, &engine.cache);
+    let rep = crossfoot_versioning::generate(&from, &to, &Default::default());
+    let got: std::collections::BTreeSet<String> =
+        rep.events.iter().map(|e| e.kind.clone()).collect();
+    let want: std::collections::BTreeSet<String> = match &expected_doc {
+        Some(d) => crossfoot_versioning::report_events(d)
+            .into_iter()
+            .map(|(_, l)| l)
+            .collect(),
+        None => v
+            .parameters
+            .iter()
+            .filter(|p| p.0 == "expectedEvent")
+            .flat_map(|p| {
+                p.2.split_whitespace()
+                    .map(|s| s.rsplit(':').next().unwrap_or(s).to_string())
+                    .collect::<Vec<_>>()
+            })
+            .collect(),
+    };
+    if got == want {
+        (vec![], true, String::new())
+    } else {
+        (
+            vec![],
+            false,
+            format!("events differ: expected {:?} got {:?}", want, got),
+        )
     }
 }
 

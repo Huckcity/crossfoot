@@ -3,6 +3,7 @@
 //!
 //! Contract (frozen): `load_instance`, `parse_context`, `parse_unit`, `validate`.
 
+pub mod enumerations;
 pub mod equal;
 mod load;
 

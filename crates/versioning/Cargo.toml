@@ -1,0 +1,13 @@
+[package]
+name = "crossfoot-versioning"
+description = "XBRL Versioning 1.0 reports: validation and generation from two DTSes (Crossfoot)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+crossfoot-core.workspace = true
+crossfoot-dts.workspace = true
+serde.workspace = true
+indexmap.workspace = true

@@ -253,6 +253,7 @@ dependencies = [
  "crossfoot-formula",
  "crossfoot-instance",
  "crossfoot-table",
+ "crossfoot-versioning",
  "rayon",
  "serde",
  "serde_json",
@@ -278,6 +279,8 @@ dependencies = [
  "crossfoot-oim",
  "crossfoot-render",
  "crossfoot-table",
+ "crossfoot-taxonomy",
+ "crossfoot-versioning",
  "rayon",
  "serde_json",
  "ureq",
@@ -385,11 +388,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossfoot-taxonomy"
+version = "0.2.0"
+dependencies = [
+ "crossfoot",
+ "crossfoot-core",
+ "crossfoot-dts",
+ "crossfoot-versioning",
+ "indexmap",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "crossfoot-versioning"
+version = "0.2.0"
+dependencies = [
+ "crossfoot-core",
+ "crossfoot-dts",
+ "indexmap",
+ "serde",
+]
+
+[[package]]
 name = "crossfoot-wasm"
 version = "0.2.0"
 dependencies = [
  "crossfoot",
  "crossfoot-core",
+ "crossfoot-taxonomy",
  "serde",
  "serde_json",
  "wasm-bindgen",

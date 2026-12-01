@@ -11,6 +11,7 @@ crossfoot-core.workspace = true
 crossfoot-formula.workspace = true
 crossfoot-instance.workspace = true
 crossfoot-table.workspace = true
+crossfoot-versioning.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rayon.workspace = true
