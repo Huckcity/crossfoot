@@ -1,0 +1,18 @@
+[package]
+name = "crossfoot-taxonomy"
+description = "Taxonomy browsing, search and diff over an XBRL DTS (Crossfoot)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+crossfoot-core.workspace = true
+indexmap.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+crossfoot-dts.workspace = true
+serde_json.workspace = true
+crossfoot.workspace = true
+crossfoot-versioning.workspace = true

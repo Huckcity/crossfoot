@@ -86,6 +86,375 @@ enum Cmd {
         #[command(subcommand)]
         cmd: LicenceCmd,
     },
+    /// Browse, search and compare taxonomies (diff is Pro).
+    Taxonomy {
+        #[command(subcommand)]
+        cmd: TaxonomyCmd,
+    },
+    /// XBRL Versioning 1.0 reports: generate from two taxonomies, validate (Pro).
+    Versioning {
+        #[command(subcommand)]
+        cmd: VersioningCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum TaxonomyCmd {
+    /// Search concepts by name, label (any language), reference or documentation text.
+    Search {
+        /// Taxonomy entry point (schema, linkbase, package zip or URL).
+        entry: String,
+        query: String,
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+        /// Label language (default en).
+        #[arg(long)]
+        lang: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show everything about one concept (prefix:name, {ns}name or name).
+    Show {
+        entry: String,
+        concept: String,
+        #[arg(long)]
+        lang: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the link roles, or print the presentation/calculation/definition tree of one.
+    Tree {
+        entry: String,
+        /// Role URI, URI suffix or part of its definition; omit to list roles.
+        role: Option<String>,
+        /// presentation, calculation or definition (dimensional DRS included).
+        #[arg(long, default_value = "presentation")]
+        kind: String,
+        #[arg(long)]
+        lang: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Compare two versions of a taxonomy (Pro): concepts, labels, references, relationships, roles.
+    Diff {
+        old: String,
+        new: String,
+        /// text, json or html
+        #[arg(long, default_value = "text")]
+        format: String,
+        #[arg(long)]
+        lang: Option<String>,
+        /// Compare every reference part (by default URI, URIDate and IssueDate are ignored).
+        #[arg(long)]
+        full_references: bool,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum VersioningCmd {
+    /// Generate a versioning report from two DTSes (Pro).
+    Generate {
+        from: String,
+        to: String,
+        /// technical, business or errata
+        #[arg(long, default_value = "technical")]
+        assignment: String,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Validate a versioning report against its from/to DTSes (Pro).
+    Validate {
+        report: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn load_taxonomy(engine: &Engine, entry: &str) -> anyhow::Result<crossfoot::Loaded> {
+    let loaded = engine.load(&[path_or_uri(entry)]);
+    for d in loaded.diags.iter().filter(|d| d.is_error()).take(5) {
+        eprintln!("{}", d);
+    }
+    if loaded.dts.concepts.is_empty() {
+        anyhow::bail!("no concepts found in {}", entry);
+    }
+    Ok(loaded)
+}
+
+fn taxonomy_cmd(engine: &Engine, cmd: TaxonomyCmd) -> anyhow::Result<()> {
+    use crossfoot_taxonomy::{Taxonomy, TreeKind};
+    match cmd {
+        TaxonomyCmd::Search {
+            entry,
+            query,
+            limit,
+            lang,
+            json,
+        } => {
+            let loaded = load_taxonomy(engine, &entry)?;
+            let t = Taxonomy::new(&loaded.dts);
+            let hits = t.search(&query, limit, lang.as_deref());
+            if json {
+                println!("{}", serde_json::to_string_pretty(&hits)?);
+            } else {
+                for h in &hits {
+                    println!(
+                        "{:<60} {}{}",
+                        h.name,
+                        h.label.as_deref().unwrap_or(""),
+                        if h.matched == "name" || h.matched == "label" {
+                            String::new()
+                        } else {
+                            format!("  ({} match)", h.matched)
+                        }
+                    );
+                }
+                eprintln!("{} match(es)", hits.len());
+            }
+        }
+        TaxonomyCmd::Show {
+            entry,
+            concept,
+            lang,
+            json,
+        } => {
+            let loaded = load_taxonomy(engine, &entry)?;
+            let t = Taxonomy::new(&loaded.dts);
+            let q = t.resolve_name(&concept).ok_or_else(|| {
+                anyhow::anyhow!("no concept {} (try `crossfoot taxonomy search`)", concept)
+            })?;
+            let d = t.concept(&q, lang.as_deref()).unwrap();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&d)?);
+            } else {
+                println!("{}  {}", d.name, d.label.as_deref().unwrap_or(""));
+                println!("  namespace      {}", d.namespace);
+                for (k, v) in [
+                    ("kind", Some(d.kind.clone())),
+                    ("type", d.type_name.clone()),
+                    ("substitution", d.substitution_group.clone()),
+                    ("period type", d.period_type.clone()),
+                    ("balance", d.balance.clone()),
+                    ("abstract", Some(d.is_abstract.to_string())),
+                    ("nillable", Some(d.nillable.to_string())),
+                    ("typed domain", d.typed_domain.clone()),
+                    ("schema", Some(d.schema.clone())),
+                ] {
+                    if let Some(v) = v {
+                        println!("  {:<14} {}", k, v);
+                    }
+                }
+                println!("Labels");
+                for l in &d.labels {
+                    println!(
+                        "  [{} {}] {}",
+                        crossfoot_taxonomy::short_role(&l.role),
+                        l.lang,
+                        l.text
+                    );
+                }
+                if !d.references.is_empty() {
+                    println!("References");
+                    for r in &d.references {
+                        println!(
+                            "  [{}] {}",
+                            crossfoot_taxonomy::short_role(&r.role),
+                            r.one_line()
+                        );
+                    }
+                }
+                for (title, rels, out) in [
+                    ("Relationships out", &d.outgoing, true),
+                    ("Relationships in", &d.incoming, false),
+                ] {
+                    if rels.is_empty() {
+                        continue;
+                    }
+                    println!("{}", title);
+                    for r in rels {
+                        println!(
+                            "  {:<16} {} {}{}  [{}]",
+                            crossfoot_taxonomy::short_arcrole(&r.arcrole),
+                            if out { "->" } else { "<-" },
+                            if out { &r.to } else { &r.from },
+                            r.weight
+                                .map(|w| format!(" (weight {})", w))
+                                .unwrap_or_default(),
+                            r.role_definition.as_deref().unwrap_or(&r.link_role)
+                        );
+                    }
+                }
+            }
+        }
+        TaxonomyCmd::Tree {
+            entry,
+            role,
+            kind,
+            lang,
+            json,
+        } => {
+            let loaded = load_taxonomy(engine, &entry)?;
+            let t = Taxonomy::new(&loaded.dts);
+            let kind = TreeKind::parse(&kind).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "unknown tree kind '{}': use presentation, calculation or definition",
+                    kind
+                )
+            })?;
+            match role {
+                None => {
+                    let roles = t.roles();
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&roles)?);
+                    } else {
+                        println!("{:>5} {:>5} {:>5}  role", "pre", "cal", "def");
+                        for r in &roles {
+                            println!(
+                                "{:>5} {:>5} {:>5}  {}  {}",
+                                r.presentation,
+                                r.calculation,
+                                r.definition_rels,
+                                r.definition.as_deref().unwrap_or(""),
+                                r.uri
+                            );
+                        }
+                    }
+                }
+                Some(r) => {
+                    let uri = t.find_role(&r).ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "no role matching '{}' (run without a role to list them)",
+                            r
+                        )
+                    })?;
+                    let tree = t.tree(kind, &uri, lang.as_deref());
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&tree)?);
+                    } else {
+                        print!("{}", tree.to_text());
+                    }
+                }
+            }
+        }
+        TaxonomyCmd::Diff {
+            old,
+            new,
+            format,
+            lang,
+            full_references,
+            out,
+        } => {
+            refresh_revocations();
+            require(&entitlements()?, crossfoot_licence::Feature::Render)?;
+            let a = load_taxonomy(engine, &old)?;
+            let b = load_taxonomy(engine, &new)?;
+            let d = crossfoot_taxonomy::diff::diff_with(
+                &a.dts,
+                &b.dts,
+                &[old.clone()],
+                &[new.clone()],
+                &crossfoot_taxonomy::diff::DiffOptions {
+                    lang,
+                    full_references,
+                },
+            );
+            let text = match format.as_str() {
+                "json" => serde_json::to_string_pretty(&d)?,
+                "html" => {
+                    let name = |s: &str| s.rsplit('/').next().unwrap_or(s).to_string();
+                    crossfoot_taxonomy::diff::to_html(
+                        &d,
+                        &format!("{} → {}", name(&old), name(&new)),
+                    )
+                }
+                "text" => crossfoot_taxonomy::diff::to_text(&d),
+                other => anyhow::bail!("unknown format '{}': use text, json or html", other),
+            };
+            match out {
+                Some(p) => std::fs::write(&p, text)?,
+                None => print!("{}", text),
+            }
+            let s = &d.summary;
+            eprintln!(
+                "concepts +{} -{} ~{}; relationships +{} -{} moved {} changed {}; roles +{} -{}",
+                s.concepts_added,
+                s.concepts_removed,
+                s.concepts_changed,
+                s.relationships_added,
+                s.relationships_removed,
+                s.relationships_moved,
+                s.relationships_changed,
+                s.roles_added,
+                s.roles_removed
+            );
+        }
+    }
+    Ok(())
+}
+
+fn versioning_cmd(engine: &Engine, cmd: VersioningCmd) -> anyhow::Result<()> {
+    refresh_revocations();
+    require(&entitlements()?, crossfoot_licence::Feature::Render)?;
+    match cmd {
+        VersioningCmd::Generate {
+            from,
+            to,
+            assignment,
+            out,
+        } => {
+            let fe = vec![path_or_uri(&from)];
+            let te = vec![path_or_uri(&to)];
+            let f = crossfoot_versioning::load_dts(&fe, &*engine.resolver, &engine.cache);
+            let t = crossfoot_versioning::load_dts(&te, &*engine.resolver, &engine.cache);
+            let report_uri = out.as_ref().map(|p| {
+                let abs = std::fs::canonicalize(
+                    p.parent()
+                        .filter(|x| !x.as_os_str().is_empty())
+                        .unwrap_or(std::path::Path::new(".")),
+                )
+                .map(|d| d.join(p.file_name().unwrap_or_default()))
+                .unwrap_or_else(|_| p.clone());
+                crossfoot::core::resolve::path_to_uri(&abs)
+            });
+            let rep = crossfoot_versioning::generate(
+                &f,
+                &t,
+                &crossfoot_versioning::GenerateOptions {
+                    assignment,
+                    report_uri,
+                },
+            );
+            let xml = rep.to_xml();
+            match out {
+                Some(p) => std::fs::write(&p, xml)?,
+                None => print!("{}", xml),
+            }
+            for (k, n) in rep.kind_counts() {
+                eprintln!("{:>6}  {}", n, k);
+            }
+        }
+        VersioningCmd::Validate { report, json } => {
+            let diags = crossfoot_versioning::validate_report(
+                &path_or_uri(&report),
+                &*engine.resolver,
+                &engine.cache,
+            );
+            if json {
+                println!("{}", serde_json::to_string_pretty(&diags)?);
+            } else {
+                for d in &diags {
+                    println!("{}", d);
+                }
+                eprintln!("{} error(s)", diags.iter().filter(|d| d.is_error()).count());
+            }
+            if diags.iter().any(|d| d.is_error()) {
+                std::process::exit(1);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Subcommand)]
@@ -267,6 +636,8 @@ pub fn main_with(
     }
     match cli.cmd {
         Cmd::Licence { .. } => unreachable!(),
+        Cmd::Taxonomy { cmd } => taxonomy_cmd(&engine, cmd)?,
+        Cmd::Versioning { cmd } => versioning_cmd(&engine, cmd)?,
         Cmd::Validate {
             files,
             json,

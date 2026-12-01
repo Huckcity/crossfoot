@@ -24,6 +24,8 @@ crossfoot-table = { path = "crates/table", version = "0.2.0" }
 crossfoot-oim = { path = "crates/oim", version = "0.2.0" }
 crossfoot-render = { path = "crates/render", version = "0.2.0" }
 crossfoot = { path = "crates/engine", version = "0.2.0" }
+crossfoot-versioning = { path = "crates/versioning", version = "0.2.0" }
+crossfoot-taxonomy = { path = "crates/taxonomy", version = "0.2.0" }
 indexmap = "2"
 num-bigint = "0.4"
 num-traits = "0.2"

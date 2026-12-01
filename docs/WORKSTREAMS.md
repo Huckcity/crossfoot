@@ -50,8 +50,31 @@ cargo run --release -p crossfoot-bench --bin conformance -- <suite> \
 | oim + render | `crates/oim`, `crates/render`, `bench/scripts/oim_*.py`, `bench/scripts/render_*.py` | `oim_compare.py`, `render_compare.py` vs Arelle (see below) | wave 2 done | OIM xBRL-JSON and xBRL-CSV: 216/216 CH filings fact-identical with Arelle (17,328/17,328 facts); round trip JSON→XML and CSV→XML 216/216 canonical-identical. Render: 216/216 filings, 1,776,500/1,776,500 presentation rows identical (100%) |
 | tagger | `crates/tagger` | see CHARTER | wave 3 | — |
 | web app | `app/web`, `crates/wasm` | Playwright, screenshots | wave 2 | — |
+| versioning + taxonomy | `crates/versioning`, `crates/taxonomy`, `crates/instance/src/enumerations.rs`; SUITES rows + versioning/enumerations modes in `conformance.rs`; `crossfoot taxonomy …` / `crossfoot versioning …` in the CLI; taxonomy browser exports in `crates/wasm` | `conformance versioning`, `versioning-creation`, `enumerations`; FRC 2025→2026 and IFRS 2023→2024 diffs cross-checked with the generated versioning reports; DTR/LRR vs Arelle | wave 4 done | Versioning consumption 94.79% strict (437/461), creation (event kinds = shipped report) 86.59% (368/425), Extensible Enumerations 1.0 100% (20/20); FRC/IFRS concept types, DTR types and LRR roles identical to Arelle (7,999 + 5,332 concepts) |
 
 ## Proposals
+
+- **versioning + taxonomy → engine: taxonomy-level Extensible Enumerations checks.** In
+  `Engine::validate`, under `opts.xbrl21`, add
+  `out.extend(crossfoot_instance::enumerations::validate_dts(dts));` (`enumte:MissingDomainError`,
+  `InvalidDomainError`, `MissingLinkRoleError`). Fact checks (`enumie:InvalidFactValue`) already run
+  inside `crossfoot_instance::validate`. Until then the runner's `enumerations` mode adds the call.
+- **versioning + taxonomy → licence:** `crossfoot taxonomy diff` and `crossfoot versioning
+  generate|validate` are gated with `Feature::Render` for now; a `Feature::Taxonomy` (or
+  `Versioning`) would describe them better.
+- **versioning + taxonomy → bench:** add `versioning`, `versioning-creation` and `enumerations` to
+  `bench/scoreboard` and the two zips to `bench/scripts/fetch.sh`:
+  `https://www.xbrl.org/2011/versioning-conformance-suite-2011-10-19.zip` (unzip into
+  `x/versioning-conformance-suite-2011-10-19/`) and
+  `https://www.xbrl.org/2014/extensible-enumerations-CONF-2014-10-29.zip` (into
+  `x/extensible-enumerations-CONF-2014-10-29/`). The versioning runner repairs two packaging faults
+  of the 2011 suite: misnamed report files (`x-report.xml` for `x_report.xml`) and reports that use
+  the standard versioning (and `xbrldt`) prefixes without declaring them. Of the 24 consumption
+  misses, 23 are suite faults (11 report files absent, 3 DTS schemas absent, reports naming domains
+  as typed dimensions or concepts of the wrong DTS, a `link` attribute where the test means `arc`,
+  an ill-formed linkbase); the last (`invalidTupleConceptIdentifier` V-01) expects an error without
+  naming it. Names written with the other DTS's namespace are accepted through the report's
+  `namespaceRename` events (several shipped "valid" reports need that).
 
 - **xbrl21 → engine: load `xsi:schemaLocation` schemas of an XML instance for validation.**
   XBRL 2.1 instances may bring extra schemas through `xsi:schemaLocation` (not DTS

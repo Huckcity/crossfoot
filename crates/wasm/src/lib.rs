@@ -436,3 +436,109 @@ fn now() -> f64 {
         .map(|d| d.as_secs_f64() * 1000.0)
         .unwrap_or(0.0)
 }
+
+// ---------------------------------------------------------------------------------------
+// Taxonomy browser (versioning/taxonomy workstream)
+// ---------------------------------------------------------------------------------------
+
+#[wasm_bindgen]
+impl Session {
+    /// Load a taxonomy (JSON array of entry URIs) and return the URIs still missing (JSON
+    /// array). Fetch them with `add_document` and call again until it returns `[]`, then
+    /// `open_taxonomy`.
+    pub fn taxonomy_missing(&self, entries: &str) -> String {
+        let entries: Vec<String> = serde_json::from_str(entries).unwrap_or_default();
+        self.resolver.missing.lock().unwrap().clear();
+        self.engine.cache.forget_errors();
+        let _ = self.engine.load(&entries);
+        let missing: Vec<String> = self
+            .resolver
+            .missing
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|u| u.starts_with("http"))
+            .cloned()
+            .collect();
+        serde_json::to_string(&missing).unwrap()
+    }
+
+    /// Load a taxonomy (JSON array of entry URIs) into a browser for search, concept details
+    /// and trees.
+    pub fn open_taxonomy(&self, entries: &str) -> TaxonomyBrowser {
+        let entries: Vec<String> = serde_json::from_str(entries).unwrap_or_default();
+        let loaded = self.engine.load(&entries);
+        TaxonomyBrowser::new(loaded.dts)
+    }
+}
+
+/// A loaded, indexed taxonomy. All methods return JSON.
+#[wasm_bindgen]
+pub struct TaxonomyBrowser {
+    // `tax` borrows `*dts`; it is dropped first (see Drop)
+    tax: Option<crossfoot_taxonomy::Taxonomy<'static>>,
+    dts: *mut crossfoot_core::Dts,
+}
+
+impl TaxonomyBrowser {
+    fn new(dts: crossfoot_core::Dts) -> TaxonomyBrowser {
+        let dts = Box::into_raw(Box::new(dts));
+        // SAFETY: the Dts lives on the heap until Drop, which drops `tax` before freeing it
+        let r: &'static crossfoot_core::Dts = unsafe { &*dts };
+        TaxonomyBrowser {
+            tax: Some(crossfoot_taxonomy::Taxonomy::new(r)),
+            dts,
+        }
+    }
+    fn t(&self) -> &crossfoot_taxonomy::Taxonomy<'static> {
+        self.tax.as_ref().unwrap()
+    }
+}
+
+impl Drop for TaxonomyBrowser {
+    fn drop(&mut self) {
+        self.tax = None;
+        // SAFETY: created by Box::into_raw in `new`, freed once here
+        unsafe { drop(Box::from_raw(self.dts)) };
+    }
+}
+
+fn opt_lang(lang: &str) -> Option<&str> {
+    (!lang.is_empty()).then_some(lang)
+}
+
+#[wasm_bindgen]
+impl TaxonomyBrowser {
+    /// Number of concepts in the DTS.
+    pub fn concept_count(&self) -> usize {
+        self.t().dts.concepts.len()
+    }
+
+    /// Ranked concept search (name, labels in any language, references, documentation).
+    pub fn search(&self, query: &str, limit: usize, lang: &str) -> String {
+        serde_json::to_string(&self.t().search(query, limit, opt_lang(lang))).unwrap()
+    }
+
+    /// Everything about one concept (`prefix:name`, `{ns}name` or `name`); `null` if unknown.
+    pub fn concept(&self, name: &str, lang: &str) -> String {
+        let t = self.t();
+        let d = t
+            .resolve_name(name)
+            .and_then(|q| t.concept(&q, opt_lang(lang)));
+        serde_json::to_string(&d).unwrap()
+    }
+
+    /// Link roles with relationship counts per network kind.
+    pub fn roles(&self) -> String {
+        serde_json::to_string(&self.t().roles()).unwrap()
+    }
+
+    /// `presentation`, `calculation` or `definition` tree of a role (URI, suffix or definition
+    /// text); `null` when the role or kind is unknown.
+    pub fn tree(&self, kind: &str, role: &str, lang: &str) -> String {
+        let t = self.t();
+        let tree = crossfoot_taxonomy::TreeKind::parse(kind)
+            .and_then(|k| t.find_role(role).map(|r| t.tree(k, &r, opt_lang(lang))));
+        serde_json::to_string(&tree).unwrap()
+    }
+}

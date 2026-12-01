@@ -16,6 +16,8 @@ crossfoot-licence = { path = "../licence", version = "0.2.0" }
 crossfoot-table.workspace = true
 crossfoot-oim.workspace = true
 crossfoot-render.workspace = true
+crossfoot-taxonomy.workspace = true
+crossfoot-versioning.workspace = true
 rayon.workspace = true
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 
