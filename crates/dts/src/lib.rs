@@ -3,6 +3,7 @@
 //!
 //! Contract (frozen): `discover`, `DtsOptions`, `resolve_href`, `validate_dts`.
 
+mod fx;
 mod linkbase;
 pub mod links;
 pub mod schema_util;

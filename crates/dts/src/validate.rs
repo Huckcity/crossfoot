@@ -1,7 +1,7 @@
 //! XBRL 2.1 taxonomy validation (§5): schema, linkbase, role/arcrole and relationship
 //! constraints. Owned by the XBRL 2.1 workstream.
 
-use std::collections::{HashMap, HashSet};
+use crate::fx::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crossfoot_core::xml::{is_ncname, Node};
 use crossfoot_core::xsd::XS;
@@ -153,7 +153,7 @@ pub fn validate_dts(dts: &Dts) -> Vec<Diagnostic> {
 /// Per-element document checks: `id` uniqueness (XML 1.0 §3.3.1, ID type) and lax schema
 /// validation of attributes with global declarations and of appinfo content.
 fn check_unique_ids(dts: &Dts, diags: &mut Vec<Diagnostic>, root: Node<'_>) {
-    let mut seen: HashSet<&str> = HashSet::new();
+    let mut seen: HashSet<&str> = HashSet::default();
     for n in std::iter::once(root).chain(root.descendant_elements()) {
         if let Some(id) = n.att("id") {
             if !seen.insert(id.trim()) {
@@ -213,8 +213,8 @@ fn check_schema_doc(lc: &mut LinkChecker<'_>, root: Node<'_>) {
             root,
         ));
     }
-    let mut local_roles: HashSet<String> = HashSet::new();
-    let mut local_arcroles: HashSet<String> = HashSet::new();
+    let mut local_roles: HashSet<String> = HashSet::default();
+    let mut local_arcroles: HashSet<String> = HashSet::default();
     for n in root.descendant_elements() {
         if n.ns() == XS {
             match n.local() {
@@ -693,7 +693,7 @@ fn uf_find(p: &mut [usize], mut x: usize) -> usize {
 fn check_networks(dts: &Dts, diags: &mut Vec<Diagnostic>) {
     let gen_arc = QName::new(ns::GENERIC, "arc");
     // concept -> roles it has labels for (any language, any link role)
-    let mut label_roles: HashMap<&QName, HashSet<&str>> = HashMap::new();
+    let mut label_roles: HashMap<&QName, HashSet<&str>> = HashMap::default();
     for ar in [arcrole::CONCEPT_LABEL, arcrole::ELEMENT_LABEL] {
         for (_, r) in dts.relationships(ar, None) {
             if let (Endpoint::Concept(q), Endpoint::Resource(rid)) = (&r.from, &r.to) {
@@ -731,7 +731,7 @@ fn check_networks(dts: &Dts, diags: &mut Vec<Diagnostic>) {
             } else {
                 code
             };
-            let mut idx: HashMap<&Endpoint, usize> = HashMap::new();
+            let mut idx: HashMap<&Endpoint, usize> = HashMap::default();
             let mut edges: Vec<(usize, usize, RelId)> = Vec::new();
             for &rid in rels {
                 let r = dts.rel(rid);

@@ -1,6 +1,6 @@
 //! Linkbases: extended links, locators, resources, arcs, base sets, prohibition and override.
 
-use std::collections::HashMap;
+use crate::fx::{FxHashMap as HashMap, FxIndexMap};
 
 use crossfoot_core::xml::{resolve_uri, Node, NodeId};
 use crossfoot_core::xsd::XS;
@@ -150,12 +150,57 @@ pub(crate) fn build_role_types(dts: &mut Dts) {
 }
 
 /// Equivalent-relationship groups of one base set: (from, to, non-exempt attributes) -> arcs.
-type EquivGroups = indexmap::IndexMap<(Endpoint, Endpoint, Vec<(QName, String)>), Vec<usize>>;
+type EquivGroups = FxIndexMap<(Endpoint, Endpoint, Vec<(QName, String)>), Vec<usize>>;
 
 struct PendingArc {
     rel: Relationship,
     /// Non-exempt attributes, for equivalence.
     key_attrs: Vec<(QName, String)>,
+}
+
+/// Resolved document part of locator hrefs: base URI -> href document part -> document.
+type HrefDocs = HashMap<String, HashMap<String, Option<DocId>>>;
+
+/// Resolve a locator's href like `resolve_href(dts, &resolve_uri(&loc.base_uri(), href))`,
+/// caching the document part per base URI (a large DTS has hundreds of thousands of
+/// locators into a few hundred documents).
+fn resolve_loc_href(
+    dts: &Dts,
+    cache: &mut HrefDocs,
+    link_base: &str,
+    loc: Node<'_>,
+    href: &str,
+) -> Option<(DocId, NodeId)> {
+    let h = href.trim();
+    let (doc_part, frag) = match h.find('#') {
+        Some(i) => (&h[..i], &h[i + 1..]),
+        None => (h, ""),
+    };
+    // the fast path must give exactly what full URI resolution gives: fragments that dot
+    // segment removal could touch, queries and dot-ended paths take the slow path
+    let plain = !frag.contains(['/', '.', '?'])
+        && !doc_part.contains('?')
+        && !doc_part.ends_with('.')
+        && loc.attr(crossfoot_core::xml::XML_NS, "base").is_none();
+    if !plain {
+        return resolve_href(dts, &resolve_uri(&loc.base_uri(), h));
+    }
+    let doc = match cache.get(link_base).and_then(|m| m.get(doc_part)) {
+        Some(d) => *d,
+        None => {
+            let d = dts.doc_by_uri(&resolve_uri(link_base, doc_part));
+            cache
+                .entry(link_base.to_string())
+                .or_default()
+                .insert(doc_part.to_string(), d);
+            d
+        }
+    }?;
+    let document = &dts.documents[doc.0 as usize].doc;
+    if frag.is_empty() {
+        return document.document_element().map(|n| (doc, n.id));
+    }
+    resolve_fragment(document, frag).map(|n| (doc, n))
 }
 
 fn decimal_attr(n: Node<'_>, name: &str) -> Option<Decimal> {
@@ -173,14 +218,14 @@ fn norm_attr_value(v: &str) -> String {
 
 pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
     // map (doc,node) of every global element declaration to its concept
-    let mut concept_at: HashMap<(DocId, NodeId), QName> = HashMap::new();
+    let mut concept_at: HashMap<(DocId, NodeId), QName> = HashMap::default();
     for c in dts.concepts.values() {
         concept_at.insert((c.doc, c.node), c.qname.clone());
     }
     let mut resources: Vec<Resource> = Vec::new();
-    let mut resource_at: HashMap<(DocId, NodeId), ResourceId> = HashMap::new();
+    let mut resource_at: HashMap<(DocId, NodeId), ResourceId> = HashMap::default();
     let mut pending: Vec<PendingArc> = Vec::new();
-    let mut attr_types: HashMap<(QName, QName), Option<QName>> = HashMap::new();
+    let mut attr_types: HashMap<(QName, QName), Option<QName>> = HashMap::default();
 
     // gather all link:linkbase elements (standalone or embedded in schema appinfo)
     let mut linkbase_roots: Vec<(DocId, NodeId)> = Vec::new();
@@ -233,6 +278,7 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
     }
 
     // second pass: locators + arcs
+    let mut href_docs: HrefDocs = HashMap::default();
     for &(doc_id, root_id) in &linkbase_roots {
         let doc = dts.documents[doc_id.0 as usize].doc.clone();
         let root = doc.node(root_id);
@@ -242,8 +288,9 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
             }
             let link_role = Atom::from(link.attr(ns::XLINK, "role").unwrap_or("").trim());
             let link_name = link.name().clone();
+            let link_base = link.base_uri();
             // label -> endpoints
-            let mut labels: HashMap<&str, Vec<Endpoint>> = HashMap::new();
+            let mut labels: HashMap<&str, Vec<Endpoint>> = HashMap::default();
             for c in link.elements() {
                 match c.attr(ns::XLINK, "type") {
                     Some("locator") => {
@@ -253,8 +300,7 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
                         let Some(h) = c.attr(ns::XLINK, "href") else {
                             continue;
                         };
-                        let href = resolve_uri(&c.base_uri(), h);
-                        let ep = match resolve_href(dts, &href) {
+                        let ep = match resolve_loc_href(dts, &mut href_docs, &link_base, c, h) {
                             Some((d, n)) => {
                                 if let Some(q) = concept_at.get(&(d, n)) {
                                     Endpoint::Concept(q.clone())
@@ -383,7 +429,7 @@ pub(crate) fn build_linkbases(dts: &mut Dts, diags: &mut Vec<Diagnostic>) {
 
     // base sets, then equivalence groups with prohibition / override
     let mut arcs: Vec<Relationship> = Vec::with_capacity(pending.len());
-    let mut groups: indexmap::IndexMap<BaseSetKey, EquivGroups> = indexmap::IndexMap::new();
+    let mut groups: FxIndexMap<BaseSetKey, EquivGroups> = FxIndexMap::default();
     for p in pending {
         let idx = arcs.len();
         let key = BaseSetKey {

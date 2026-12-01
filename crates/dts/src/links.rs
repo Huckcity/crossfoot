@@ -4,7 +4,7 @@
 //! The same checker serves linkbases (standalone or embedded in schemas) and the `xbrli:xbrl`
 //! element of an instance (its roleRefs, arcroleRefs and footnote links).
 
-use std::collections::{HashMap, HashSet};
+use crate::fx::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crossfoot_core::xml::{resolve_uri, Node};
 use crossfoot_core::xsd::XS;
@@ -349,8 +349,8 @@ impl<'a> LinkChecker<'a> {
 
     /// Check a link container: its roleRefs / arcroleRefs, simple links and extended links.
     pub fn check_container(&mut self, container: Node<'_>, kind: Container) {
-        let mut role_refs: HashMap<String, ()> = HashMap::new();
-        let mut arcrole_refs: HashMap<String, ()> = HashMap::new();
+        let mut role_refs: HashMap<String, ()> = HashMap::default();
+        let mut arcrole_refs: HashMap<String, ()> = HashMap::default();
         for c in container.elements() {
             if c.ns() != ns::LINK {
                 continue;
@@ -656,8 +656,8 @@ impl<'a> LinkChecker<'a> {
             }
         }
         // labels of locators / resources
-        let mut loc_labels: HashMap<&str, Vec<Node<'_>>> = HashMap::new();
-        let mut res_labels: HashMap<&str, Vec<Node<'_>>> = HashMap::new();
+        let mut loc_labels: HashMap<&str, Vec<Node<'_>>> = HashMap::default();
+        let mut res_labels: HashMap<&str, Vec<Node<'_>>> = HashMap::default();
         let mut arcs: Vec<Node<'_>> = Vec::new();
         let mut loc_targets: Vec<(Node<'_>, &str)> = Vec::new();
         for c in link.elements() {
@@ -791,10 +791,10 @@ impl<'a> LinkChecker<'a> {
                 }
             }
         }
-        let mut from_to: HashSet<(&str, &str)> = HashSet::new();
+        let mut from_to: HashSet<(&str, &str)> = HashSet::default();
         // locators that are the target of (prohibiting) label / reference arcs must
         // identify a label / reference resource (§5.2.2.3, §5.2.3.3)
-        let mut remote_res: HashSet<&str> = HashSet::new();
+        let mut remote_res: HashSet<&str> = HashSet::default();
         for arc in arcs {
             let from = arc.attr(ns::XLINK, "from");
             let to = arc.attr(ns::XLINK, "to");
