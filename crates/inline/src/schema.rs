@@ -309,7 +309,7 @@ fn check_context_content(n: Node<'_>, diags: &mut Vec<Diagnostic>) {
     let expect = |parent: Node<'_>, seq: &[(&str, bool)], diags: &mut Vec<Diagnostic>| {
         let mut i = 0;
         for c in parent.elements() {
-            while i < seq.len() && !c.is(ns::XBRLI, seq[i].0) && !seq[i].1 {
+            if i < seq.len() && !c.is(ns::XBRLI, seq[i].0) && !seq[i].1 {
                 diags.push(err(
                     CVC_2_4_A,
                     format!(
