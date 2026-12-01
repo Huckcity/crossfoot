@@ -106,8 +106,9 @@ fn decode(bytes: &[u8]) -> Result<(String, &'static str), XmlError> {
         if let Some(i) = head_s.find("encoding") {
             let rest = &head_s[i + 8..];
             let rest = rest.trim_start().trim_start_matches('=').trim_start();
-            let q = rest.chars().next().unwrap_or('"');
-            let rest = &rest[1..];
+            let mut chars = rest.chars();
+            let q = chars.next().unwrap_or('"');
+            let rest = chars.as_str();
             let val = rest.split(q).next().unwrap_or("").to_ascii_lowercase();
             enc = match val.as_str() {
                 "utf-8" | "utf8" | "us-ascii" | "ascii" => "UTF-8",
@@ -474,9 +475,9 @@ impl<'s> Builder<'s> {
                     .trim_start()
                     .trim_start_matches('=')
                     .trim_start();
-                if r.len() > 1 {
-                    let q = r.as_bytes()[0] as char;
-                    version = r[1..].split(q).next().unwrap_or("1.0").to_string();
+                let mut chars = r.chars();
+                if let Some(q) = chars.next() {
+                    version = chars.as_str().split(q).next().unwrap_or("1.0").to_string();
                 }
             } else {
                 return Err(self.err("XML declaration without version"));

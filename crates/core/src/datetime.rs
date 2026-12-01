@@ -198,7 +198,7 @@ fn split_tz(s: &str, allow: bool) -> (&str, Option<i32>) {
     if let Some(r) = s.strip_suffix('Z') {
         return (r, Some(0));
     }
-    if s.len() > 6 {
+    if s.len() > 6 && s.is_char_boundary(s.len() - 6) && s[s.len() - 6..].is_ascii() {
         let (head, tail) = s.split_at(s.len() - 6);
         let b = tail.as_bytes();
         if (b[0] == b'+' || b[0] == b'-') && b[3] == b':' {
