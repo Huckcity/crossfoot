@@ -32,6 +32,37 @@ for s in SUITES:
     r = json.loads(last[-1]) if last else {"total": 0, "strict": 0, "verdict": 0, "strict_pct": 0, "verdict_pct": 0}
     rows[s] = {"total": r["total"], "strict": r["strict"], "strict_pct": r["strict_pct"], "verdict_pct": r["verdict_pct"], "seconds": round(time.time() - t, 1)}
 
+# Crossfoot Pro regime suites (private repo next to this one), when built
+PRO = os.path.join(os.path.dirname(ROOT), "crossfoot-pro")
+pro_rows = {}
+for binary, suites in [("bench-regimes-eu", ["uksef", "nl-inline-2025", "nl-nt20", "kvk-nt20", "ros"]),
+                       ("bench-regimes-intl", ["edinet", "ird", "cipc"])]:
+    b = os.path.join(PRO, "target", "release", binary)
+    if fast or not os.path.exists(b):
+        continue
+    for s in suites:
+        t = time.time()
+        o = subprocess.run(["nice", "-n", "10", b, s], cwd=PRO, capture_output=True, text=True)
+        last = [l for l in o.stdout.splitlines() if l.startswith("{")]
+        if last:
+            r = json.loads(last[-1])
+            pro_rows[s] = {"total": r["total"], "strict": r["strict"], "strict_pct": r["strict_pct"], "verdict_pct": r["verdict_pct"], "seconds": round(time.time() - t, 1)}
+efm = {}
+b = os.path.join(PRO, "target", "release", "bench-efm")
+if not fast and os.path.exists(b) and os.path.isdir("bench/out/efm/arelle"):
+    subprocess.run(["nice", "-n", "10", b, "bench/out/efm/cf-score", "bench/corpus/sec", "--threads", "6", "--force", "--cache", os.path.expanduser("~/.cache/crossfoot/taxonomies")], capture_output=True, text=True)
+    c = subprocess.run([sys.executable, os.path.join(PRO, "bench-efm/scripts/compare.py"), "bench/out/efm", "--cf", "cf-score"], capture_output=True, text=True)
+    lines = [l for l in c.stdout.splitlines() if l.startswith("{")]
+    if lines:
+        efm = json.loads(lines[-1])
+strat = {}
+if not fast and os.path.isdir("bench/out/arelle-ch-strat"):
+    names = sorted(f[:-5] for f in os.listdir("bench/out/arelle-ch-strat") if f.endswith(".json"))
+    open("bench/out/strat-list.txt", "w").write("\n".join(f"bench/corpus/ch/all/{f}" for f in names) + "\n")
+    subprocess.run(["nice", "-n", "10", "./target/release/corpus", "bench/out/cf-ch-strat", "--list", "bench/out/strat-list.txt", "--threads", "6", "--force", "--cache", ARELLE_CACHE, "--cache", os.path.expanduser("~/.cache/crossfoot/taxonomies")], capture_output=True, text=True)
+    c = subprocess.run([sys.executable, "bench/scripts/compare.py", "bench/out/arelle-ch-strat", "bench/out/cf-ch-strat"], capture_output=True, text=True)
+    strat = json.loads(c.stdout.strip().splitlines()[-1])
+
 # end-to-end corpus
 e2e = {}
 adir = "bench/out/arelle-ch"
@@ -50,7 +81,7 @@ if os.path.isdir(adir):
     secs = [json.load(open(os.path.join(adir, f + ".json"))).get("seconds", 0) for f in done[:corpus_n]]
     e2e["arelle_mean_seconds"] = round(sum(secs) / len(secs), 2) if secs else 0
 
-entry = {"time": datetime.datetime.now().isoformat(timespec="minutes"), "git": subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip(), "fast": fast, "suites": rows, "e2e": e2e}
+entry = {"pro_suites": pro_rows, "efm": efm, "strat": strat, "time": datetime.datetime.now().isoformat(timespec="minutes"), "git": subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip(), "fast": fast, "suites": rows, "e2e": e2e}
 hist_path = "bench/scoreboard-history.jsonl"
 prev = None
 if os.path.exists(hist_path):
@@ -86,6 +117,16 @@ if e2e:
            f"| {e2e['filings']} | {e2e['facts_arelle']} | {e2e['recall']:.4f}{delta(e2e['recall'], old.get('recall'))} | {e2e['precision']:.4f} | {e2e['value_mismatches']} | {100*e2e['identical_pct']:.1f}% | {100*e2e['verdict_agreement']:.1f}% | {e2e['crossfoot_mean_seconds']:.3f} | {e2e['arelle_mean_seconds']} |"]
 else:
     md.append("(no Arelle dumps yet)")
+if strat:
+    md += ["", "Second, stratified sample (every producer and taxonomy year in the day file): "
+           f"{strat['filings']} filings, {strat['facts_arelle']} facts, recall {strat['recall']:.4f}, identical {100*strat['identical_pct']:.1f}%, verdict agreement {100*strat['verdict_agreement']:.1f}%."]
+if pro_rows:
+    md += ["", "## Crossfoot Pro filing-regime suites", "", "| Suite | Variations | Strict pass | Strict % | Verdict % | Seconds |", "|---|---:|---:|---:|---:|---:|"]
+    for k, r in pro_rows.items():
+        md.append(f"| {k} | {r['total']} | {r['strict']} | {r['strict_pct']:.2f} | {r['verdict_pct']:.2f} | {r['seconds']} |")
+if efm:
+    md += ["", "## SEC EDGAR filings vs Arelle (EDGAR plugin, efm-pragmatic)", "",
+           f"{efm['efm_filings']} filings: EFM code sets identical on {efm['efm_agree']} ({100*efm['efm_agreement']:.2f}%), filings with false errors: {efm['false_error_filings']}; facts identical on {efm['identical_filings']} of {efm['fact_filings'] - efm['blocked_filings']} non-blocked filings."]
 if regress:
     md += ["", "**Regressions vs previous run:** " + ", ".join(regress)]
 open("docs/SCOREBOARD.md", "w").write("\n".join(md) + "\n")

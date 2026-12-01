@@ -12,7 +12,7 @@ indexmap.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
-crossfoot-dts.workspace = true
+crossfoot-dts = { path = "../dts" }
 serde_json.workspace = true
-crossfoot.workspace = true
-crossfoot-versioning.workspace = true
+crossfoot = { path = "../engine" }
+crossfoot-versioning = { path = "../versioning" }

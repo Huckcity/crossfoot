@@ -13,21 +13,35 @@ thousands of real filings. The numbers below come from `bench/scoreboard`; see
 [docs/SCOREBOARD.md](docs/SCOREBOARD.md) for the latest run and how to reproduce it.
 
 <!-- numbers:start -->
-Scoreboard of 1 December 2026 (`v0.2.0`):
+Scoreboard of 1 December 2026 (`v0.3.0`):
 
 | Judge | Cases | Pass |
 |---|---:|---:|
 | XBRL 2.1 conformance suite | 606 | 99.67% |
 | XML Schema values and facets (W3C XSTS, XBRL packaging) | 10,085 | 99.77% |
-| Dimensions 1.0 conformance suite | 347 | 100% |
-| Inline XBRL 1.1 conformance suite (incl. expected output instances) | 419 | 99.76% |
-| Formula 1.0 conformance suite (incl. assertion counts, output instances) | 681 | 98.68% |
-| Table Linkbase 1.0 conformance suite (incl. expected layouts) | 364 | 100% |
-| Units Registry structure suite | 20 | 100% (Pro) |
-| ESEF conformance suite 2024 | 188 | 97.34% (Pro) |
-| Companies House iXBRL filings vs Arelle: identical facts *and* verdicts | 403 filings, 28,065 facts | 100% |
+| Dimensions 1.0 | 347 | 100% |
+| Inline XBRL 1.1 (incl. expected output instances) | 419 | 100% |
+| Formula 1.0 (incl. assertion counts, output instances) | 681 | 98.83% |
+| Table Linkbase 1.0 (incl. expected layouts) | 364 | 100% |
+| Extensible Enumerations 1.0 | 20 | 100% |
+| Versioning 1.0 (validate reports / generate reports) | 461 / 425 | 94.79% / 86.59% |
+| Companies House iXBRL filings vs Arelle: identical facts *and* verdicts | 1,065 filings, 72,708 facts | 100% |
+| The whole Companies House day file (crash-free, every firing error confirmed by Arelle) | 20,610 filings | 100% |
+| ESEF reports from filings.xbrl.org vs Arelle (facts) | 113 reports, 20 countries | 110 identical, 3 explained |
 
-Speed on the same filings, same machine: Crossfoot 0.6 s per filing, Arelle 57 s.
+Crossfoot Pro filing rules (same judges, private packs):
+
+| Judge | Cases | Pass |
+|---|---:|---:|
+| ESEF conformance suite 2024 | 188 | 97.34% |
+| UKSEF conformance suite 3.0 | 88 | 100% |
+| SEC EDGAR filings vs Arelle's EDGAR plugin (EFM codes) | 300 filings | 99.67%, 0 false errors |
+| Netherlands SBR/KVK inline 2025 / NT20 | 237 / 51 | 96.20% / 100% |
+| Japan EDINET | 258 | 95.35% |
+| Hong Kong IRD | 156 | 97.44% |
+| Ireland ROS, South Africa CIPC, Units Registry | 6 / 2 / 20 | 100% |
+
+Speed on the same Companies House filings, same machine: Crossfoot 0.45 s per filing, Arelle 57 s.
 
 "Strict" scoring: the verdict, the expected error code and any expected output must all match.
 <!-- numbers:end -->
