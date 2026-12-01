@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** LIVE at https://crossfoot.dev (1 Dec 2026): v0.2.0, live Stripe on ALGD shared (Pro/Team/Server, API). Wave 4 running: breadth (EDGAR, European and international filing regimes, versioning + taxonomy tools, edge cases at scale).
+**Current milestone:** LIVE at https://crossfoot.dev; v0.3.0 released 1 Dec 2026 (breadth: EDGAR, UKSEF, NL, ROS, EDINET, IRD, CIPC, Versioning, Enumerations, taxonomy diff, edge cases at scale).
 
 ## Resume here
 
@@ -29,6 +29,14 @@
 - Hosted API on the preview (`/api/`, crossfoot-site): Worker for auth/metering/billing + engine in a Cloudflare
   Container; keys hashed in D1; Stripe meter for overage; sandbox e2e passed; `docs/API-SECURITY.md` in the site repo.
 - crates.io: all 16 crates at 0.1.0.
+
+## Breadth vs Arelle (after wave 4)
+
+Done: EDGAR (EFM pack + SEC transforms), UKSEF, NL SBR/KVK, ROS, EDINET, IRD, CIPC, Versioning 1.0, Extensible
+Enumerations, taxonomy diff/browse, whole CH day file + 1,065 stratified filings + 113 ESEF reports. Not yet: EBA/EIOPA
+filing rules, Denmark (DBA, no public suite), SEC R-file rendering, taxonomy browser panel in the apps (APIs exist),
+sharing one DTS across filings (proposal in WORKSTREAMS), more ESEF reports (filings.xbrl.org rate-limits to ~45/h;
+`bench/scripts/esef_fetch.py` resumes).
 
 ## Next actions
 
