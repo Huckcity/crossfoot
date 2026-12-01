@@ -3,7 +3,8 @@
 Arelle's lead over a new engine is years of real filings breaking it. This workstream runs
 Crossfoot over far more real filings than any conformance suite holds, compares the results
 with Arelle filing by filing, and fixes what breaks. Rerun everything with `bench/edge`
-(about an hour for the day file on this machine, so it is not part of `bench/scoreboard`).
+(the day file alone takes 40 minutes at 6 threads on this machine, so it is not part of
+`bench/scoreboard`).
 
 Last run: 1 December 2026, branch `edge-cases`.
 
@@ -13,7 +14,7 @@ Last run: 1 December 2026, branch `edge-cases`.
 |---|---:|---|
 | Companies House day file (`bench/corpus/ch/all`) | 20,610 filings (20,580 iXBRL + 30 CIC zips), 1,397,251 facts | crashes, timing, every firing error code checked against Arelle |
 | Stratified Arelle sample of the day file | 1,064 filings (403 existing + 661 new), 72,669 facts | Arelle 2.x dumps: facts, verdict, error codes |
-| ESEF/UKSEF report packages from filings.xbrl.org (`bench/corpus/esef`) | {{ESEF_N}} packages, {{ESEF_COUNTRIES}} countries, period ends 2018–2026 | the repository's published Arelle results (verdicts, calc counts); local Arelle dumps with validation and XBRL 2.1 calculations ({{ESEF_LOCAL}} reports) |
+| ESEF/UKSEF report packages from filings.xbrl.org (`bench/corpus/esef`) | 113 packages, 20 countries, period ends 2018–2026 | the repository's published Arelle results (verdicts, calc counts); local Arelle dumps with validation and XBRL 2.1 calculations (113 reports) |
 
 - **Runner:** `bench/runner/src/bin/edge.rs` (offline, shared taxonomy cache, 6 threads,
   `nice 10`): canonical facts, error codes, Calculation 1.1 verdicts and peak memory per run.
@@ -28,11 +29,14 @@ Last run: 1 December 2026, branch `edge-cases`.
   `arelle_dump.py --skip-loading` for the FRC taxonomy's label, reference and presentation
   linkbases (they affect neither facts nor instance validity, and cut Arelle from ~57 s to
   ~31 s per filing). CIC zips are dumped document by document, as Crossfoot loads them.
-- **ESEF sample:** `bench/scripts/esef_fetch.py` reads the JSON:API index, stratifies by country
-  × period-end year (round robin over 139 strata) and fetches packages and, for filings with
-  errors, the validation messages. The site answers HTTP 429 to anything faster than about one
-  request a minute, so the sample is far smaller than the 500 planned; the six largest banks'
-  2023–24 reports were fetched first for the performance check. Only core specifications are
+- **ESEF sample:** `bench/scripts/esef_fetch.py` reads the JSON:API index (19 of its 28 pages,
+  18,839 of 27,839 filings, spread over the whole id range), stratifies by country × period-end
+  year (round robin over 139 strata) and fetches packages and, for filings with errors, the
+  validation messages. The site answers HTTP 429 to anything faster than about one request a
+  minute, so the sample is far smaller than the 500 planned (the fetcher ran for its 2-hour
+  limit); the six largest banks' 2023–24 reports were fetched first for the performance check.
+  The first round of the round robin reached the countries AT to NL (alphabetically), so NO, PL, PT, RO, SE, SI and
+  UA are not in this sample. Only core specifications are
   compared (`esef_compare.py`): XBRL 2.1, Dimensions, Inline XBRL, XML Schema, calculations,
   taxonomy/report packages. ESEF rule codes (`ESEF.*`, `message:*`) are out of scope here.
 
@@ -42,14 +46,14 @@ Last run: 1 December 2026, branch `edge-cases`.
 
 | | Seconds per filing (final engine) | First run (start of the day, load 40+) |
 |---|---:|---:|
-| mean | {{D_MEAN}} | 1.93 |
-| median | {{D_P50}} | 1.73 |
-| p90 | {{D_P90}} | 3.20 |
-| p99 | {{D_P99}} | 4.66 |
-| max | {{D_MAX}} | 9.38 |
+| mean | 0.67 | 1.93 |
+| median | 0.65 | 1.73 |
+| p90 | 0.93 | 3.20 |
+| p99 | 1.32 | 4.66 |
+| max | 2.46 | 9.38 |
 
-Final run: {{D_WALL}} minutes wall at 6 threads on the shared desktop, {{D_CPU}} CPU-seconds per
-filing, peak memory {{D_RSS}} GB for the whole process (one shared taxonomy cache). The first
+Final run: 39 minutes wall at 6 threads on the shared desktop, 0.60 CPU-seconds per
+filing, peak memory 1.5 GB for the whole process (one shared taxonomy cache). The first
 run, made while other agents kept the machine at load 40+, took 1 h 51 min. Arelle needs
 31–57 s per filing on the same machine.
 
@@ -71,28 +75,219 @@ error-code set** (Crossfoot's schema-validation code names map one to one onto A
 names). Every one of the 73 producer families and all 11 taxonomy years in the day file is
 covered.
 
-{{CH_PRODUCER_TABLE}}
+| Producer | Filings | Facts (Arelle) | Identical facts | Verdict agree | Same error codes | Recall | Precision |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| companies house | 153 | 5430 | 153 | 153 | 153 | 1.0000 | 1.0000 |
+| iris accounts production | 124 | 11457 | 124 | 124 | 124 | 1.0000 | 1.0000 |
+| acorah software products - accounts production | 121 | 8842 | 121 | 121 | 121 | 1.0000 | 1.0000 |
+| cch software | 70 | 7478 | 70 | 70 | 70 | 1.0000 | 1.0000 |
+| vt final accounts | 64 | 4175 | 64 | 64 | 64 | 1.0000 | 1.0000 |
+| taxfiler | 56 | 4143 | 56 | 56 | 56 | 1.0000 | 1.0000 |
+| digita accounts production advanced | 30 | 2701 | 30 | 30 | 30 | 1.0000 | 1.0000 |
+| capium accounts production | 25 | 1361 | 25 | 25 | 25 | 1.0000 | 1.0000 |
+| caseware uk (ap4) | 20 | 2815 | 20 | 20 | 20 | 1.0000 | 1.0000 |
+| unknown[ix2008 xsi,fn,xlink,ix,ixt,link] | 19 | 1397 | 19 | 19 | 19 | 1.0000 | 1.0000 |
+| micro_entity_frs_105 filing | 16 | 849 | 16 | 16 | 16 | 1.0000 | 1.0000 |
+| sage accounts production advanced | 15 | 1696 | 15 | 15 | 15 | 1.0000 | 1.0000 |
+| silverfin | 15 | 1185 | 15 | 15 | 15 | 1.0000 | 1.0000 |
+| unknown[ix2013 iso4217,ix,link,xbrli,xlink,ixt] | 13 | 949 | 13 | 13 | 13 | 1.0000 | 1.0000 |
+| sage accounts production | 12 | 1287 | 12 | 12 | 12 | 1.0000 | 1.0000 |
+| iris elements accounts production | 12 | 635 | 12 | 12 | 12 | 1.0000 | 1.0000 |
+| tinytax | 12 | 629 | 12 | 12 | 12 | 1.0000 | 1.0000 |
+| limited_company_frs_102_section_1a companies_house | 11 | 1368 | 11 | 11 | 11 | 1.0000 | 1.0000 |
+| unknown[ix2008 ix,link,xlink,xbrldi,iso4217,uk-bus] | 11 | 326 | 11 | 11 | 11 | 1.0000 | 1.0000 |
+| freeagent | 10 | 414 | 10 | 10 | 10 | 1.0000 | 1.0000 |
+| unknown[ix2013 xsi,fn,xlink,ix,ixt,ixt2015] | 10 | 501 | 10 | 10 | 10 | 1.0000 | 1.0000 |
+| unknown[ix2008 iso4217,ix,link,xbrli,xlink,ixt2] | 10 | 309 | 10 | 10 | 10 | 1.0000 | 1.0000 |
+| btcsoftware ap solution | 9 | 601 | 9 | 9 | 9 | 1.0000 | 1.0000 |
+| simplecompanytax generator | 9 | 344 | 9 | 9 | 9 | 1.0000 | 1.0000 |
+| unknown[ix2008 iso4217,ix,link,xbrli,ixt,uk-gaap] | 9 | 552 | 9 | 9 | 9 | 1.0000 | 1.0000 |
+| iris company secretarial | 9 | 270 | 9 | 9 | 9 | 1.0000 | 1.0000 |
+| unknown[ix2008 cd,dir,iso4217,ix,ixt,link] | 8 | 376 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| tax optimiser | 8 | 535 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| acting office - tax and accounts | 8 | 332 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| anna.money | 8 | 403 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| wefile | 8 | 439 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| unknown[ix2013 core,curr,direp,iso4217,ix,ixt] | 8 | 400 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| taxpad | 8 | 556 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| cch company secretarial by wolters kluwer | 8 | 274 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| tvision dynamicsnav interface for brookson ltd | 8 | 865 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| flexcel | 8 | 324 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| firstorder by first corporate | 8 | 269 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| unknown[ix2008 iso4217,ix,link,xbrli,xlink,ixt] | 8 | 439 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| easy digital filing | 8 | 464 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| unknown[ix2013 ix,ixt,link,xlink,xbrli,xbrldi] | 8 | 300 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| unknown[ix2013 ix,ixt,xbrli,xbrldi,link,xlink] | 8 | 295 | 8 | 8 | 8 | 1.0000 | 1.0000 |
+| ptp accounts production | 5 | 363 | 5 | 5 | 5 | 1.0000 | 1.0000 |
+| andica accounts production software | 5 | 739 | 5 | 5 | 5 | 1.0000 | 1.0000 |
+| 0asistax | 5 | 239 | 5 | 5 | 5 | 1.0000 | 1.0000 |
+| hypertax | 4 | 176 | 4 | 4 | 4 | 1.0000 | 1.0000 |
+| onlinefilings ltd | 4 | 113 | 4 | 4 | 4 | 1.0000 | 1.0000 |
+| unknown[ix2013 iso4217,ix,ixt,ixt2,link,uk-aurep] | 4 | 389 | 4 | 4 | 4 | 1.0000 | 1.0000 |
+| unknown[ix2013 ix,xbrli,link,xlink,ixt,uk-bus] | 4 | 101 | 4 | 4 | 4 | 1.0000 | 1.0000 |
+| vt final accounts (tagged by user) | 4 | 151 | 4 | 4 | 4 | 1.0000 | 1.0000 |
+| financials uk frs | 3 | 313 | 3 | 3 | 3 | 1.0000 | 1.0000 |
+| @taxd | 3 | 168 | 3 | 3 | 3 | 1.0000 | 1.0000 |
+| unknown[ix2013 ix,link,xbrldi,xbrli,xlink,iso4217] | 3 | 100 | 3 | 3 | 3 | 1.0000 | 1.0000 |
+| ct600 filing service | 3 | 156 | 3 | 3 | 3 | 1.0000 | 1.0000 |
+| filedormantaccounts.co.uk | 3 | 90 | 3 | 3 | 3 | 1.0000 | 1.0000 |
+| zoho | 3 | 154 | 3 | 3 | 3 | 1.0000 | 1.0000 |
+| unknown[ix2013 nonnum,num,aurep,xlink,direp,accrep] | 3 | 170 | 3 | 3 | 3 | 1.0000 | 1.0000 |
+| unknown[ix2013 ix,ixt,xbrli,link,xlink,xbrldi] | 3 | 88 | 3 | 3 | 3 | 1.0000 | 1.0000 |
+| unknown[ix2013 ix,xbrli,xbrldi,link,xlink,uk-bus] | 2 | 94 | 2 | 2 | 2 | 1.0000 | 1.0000 |
+| unknown[ix2013 core,countries,direp,iso4217,ix,ixt2] | 2 | 69 | 2 | 2 | 2 | 1.0000 | 1.0000 |
+| thomson reuters cloud cosec by thomson reuters | 2 | 68 | 2 | 2 | 2 | 1.0000 | 1.0000 |
+| onefiler | 2 | 95 | 2 | 2 | 2 | 1.0000 | 1.0000 |
+| dafinit-micro | 1 | 51 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| 1touch by ayiza | 1 | 49 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| fintags | 1 | 168 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| unknown[ix2008 ix,link,xsi,iso4217,xbrli,xbrldi] | 1 | 30 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| unknown[ix2013 ix,xbrli,link,xlink,xbrldi,iso4217] | 1 | 45 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| champleys accounts | 1 | 46 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| the workiva platform | 1 | 74 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| freefiler | 1 | 58 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| clear books tax | 1 | 45 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| unknown[ix2008 cd,dir,dpl,iso4217,ix,ixt] | 1 | 99 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| n8n custom filing | 1 | 42 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| ajaccts software | 1 | 141 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| **all** | 1064 | 72669 | 1064 | 1064 | 1064 | 1.0000 | 1.0000 |
 
-{{CH_TAXONOMY_TABLE}}
+| Taxonomy | Filings | Facts (Arelle) | Identical facts | Verdict agree | Same error codes | Recall | Precision |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| FRS-102/2025 | 602 | 41883 | 602 | 602 | 602 | 1.0000 | 1.0000 |
+| FRS-102/2023 | 196 | 8988 | 196 | 196 | 196 | 1.0000 | 1.0000 |
+| FRS-102/2026 | 136 | 11981 | 136 | 136 | 136 | 1.0000 | 1.0000 |
+| FRS-102/2024 | 84 | 5615 | 84 | 84 | 84 | 1.0000 | 1.0000 |
+| FRS-102/2022 | 21 | 1234 | 21 | 21 | 21 | 1.0000 | 1.0000 |
+| char/2025 | 9 | 1435 | 9 | 9 | 9 | 1.0000 | 1.0000 |
+| IFRS/2023 | 5 | 255 | 5 | 5 | 5 | 1.0000 | 1.0000 |
+| FRS-101/2025 | 4 | 719 | 4 | 4 | 4 | 1.0000 | 1.0000 |
+| char/2026 | 3 | 209 | 3 | 3 | 3 | 1.0000 | 1.0000 |
+| none | 3 | 170 | 3 | 3 | 3 | 1.0000 | 1.0000 |
+| IFRS/2025 | 1 | 180 | 1 | 1 | 1 | 1.0000 | 1.0000 |
+| **all** | 1064 | 72669 | 1064 | 1064 | 1064 | 1.0000 | 1.0000 |
 
 ## 3. ESEF real filings (filings.xbrl.org)
 
-{{ESEF_SECTION}}
+113 report packages from 20 countries, period ends 2018–2026 (1.7 GB of packages, 3.4 GB of XHTML):
+**0 panics**, Crossfoot 1.1 s per report on average (max 4.0 s, two worker threads sharing the
+machine with a day-file run) against Arelle's 44 s.
+
+**Facts against local Arelle dumps (113 reports, 50,274 Arelle facts): 110 reports identical,
+recall 1.00000.** The 3 others are an invalid filing and two packages the Arelle harness could
+not open (below); precision 0.98287 comes only from them.
+
+**Core verdicts against a local Arelle with validation and XBRL 2.1 calculations: 112/113
+agree, identical calculation inconsistency count on 112/113.** The verdict left is a package
+structure error the harness does not check (the repository's Arelle reports it too); the count
+left is a package whose facts the harness could not load at all.
+
+**Core verdicts against the repository's published Arelle results: 108/113 agree.** The five
+differences are the repository's environment (3) and checks its older Arelle lacked that
+current Arelle and Crossfoot both make (2); see "Differences left". Calculation counts agree
+with the repository on 80/113 in XBRL 2.1 mode and 94/113 in the better of the two modes,
+because the repository's calculation mode changed with its Arelle versions.
+
+By country (repository verdicts; calc verdict = inconsistencies found or not, XBRL 2.1 mode):
+
+| Country | Filings | Core-error verdict agree | Arelle core-error filings | Crossfoot core-error filings | Calc verdict agree |
+|---|---:|---:|---:|---:|---:|
+| GB | 10 | 10 | 1 | 1 | 8 |
+| FR | 9 | 9 | 1 | 1 | 7 |
+| DK | 8 | 6 | 2 | 0 | 8 |
+| AT | 7 | 7 | 0 | 0 | 4 |
+| BE | 7 | 6 | 1 | 0 | 4 |
+| FI | 7 | 7 | 2 | 2 | 4 |
+| HU | 7 | 7 | 0 | 0 | 7 |
+| LT | 7 | 7 | 1 | 1 | 7 |
+| ES | 6 | 6 | 0 | 0 | 5 |
+| GR | 6 | 6 | 0 | 0 | 4 |
+| IT | 6 | 6 | 0 | 0 | 5 |
+| MT | 6 | 5 | 0 | 1 | 6 |
+| NL | 5 | 5 | 0 | 0 | 3 |
+| EE | 4 | 4 | 0 | 0 | 4 |
+| HR | 4 | 4 | 0 | 0 | 3 |
+| IS | 4 | 4 | 0 | 0 | 2 |
+| LU | 4 | 4 | 0 | 0 | 4 |
+| LV | 3 | 3 | 0 | 0 | 3 |
+| CY | 2 | 2 | 0 | 0 | 2 |
+| CZ | 1 | 0 | 0 | 1 | 1 |
+| **all** | 113 | 108 | 8 | 7 | 91 |
+
+| Year | Filings | Core-error verdict agree | Calc verdict agree |
+|---|---:|---:|---:|
+| 2018 | 1 | 1 | 1 |
+| 2020 | 14 | 13 | 13 |
+| 2021 | 18 | 17 | 17 |
+| 2022 | 19 | 19 | 19 |
+| 2023 | 18 | 17 | 11 |
+| 2024 | 19 | 18 | 9 |
+| 2025 | 12 | 12 | 9 |
+| 2026 | 12 | 11 | 12 |
+
+Calculation inconsistency counts against the repository, by year (Crossfoot in each mode):
+
+| Year | Filings | Same calc count (2.1) | Same calc count (1.1) |
+|---|---:|---:|---:|
+| 2018 | 1 | 1 | 1 |
+| 2020 | 14 | 13 | 10 |
+| 2021 | 18 | 13 | 13 |
+| 2022 | 19 | 13 | 12 |
+| 2023 | 18 | 10 | 14 |
+| 2024 | 19 | 9 | 14 |
+| 2025 | 12 | 9 | 9 |
+| 2026 | 12 | 12 | 12 |
+
+Core error codes, filings per code (repository Arelle vs Crossfoot; Crossfoot's schema-validation names mapped to Arelle's):
+
+| Code | Both | Arelle only | Crossfoot only |
+|---|---:|---:|---:|
+| `ix11.12.1.2:missingReferences` | 0 | 3 | 0 |
+| `IOerror` | 1 | 1 | 0 |
+| `lxml.SCHEMAV_ELEMENT_CONTENT` | 0 | 0 | 1 |
+| `tpe:invalidArchiveFormat` | 1 | 0 | 0 |
+| `lxml.SCHEMAV_CVC_COMPLEX_TYPE_3_2_1` | 1 | 0 | 0 |
+| `xbrldie:PrimaryItemDimensionallyInvalidError` | 1 | 0 | 0 |
+| `xbrldie:ExplicitMemberUndefinedQNameError` | 0 | 0 | 1 |
+| `xbrldie:ExplicitMemberNotExplicitDimensionError` | 0 | 0 | 1 |
+| `xbrl.4.6:undeclaredElement` | 0 | 0 | 1 |
+| `tpe:invalidMetaDataFile` | 1 | 0 | 0 |
+| `tpe:invalidDirectoryStructure` | 1 | 0 | 0 |
+| `xmlSchema:duplicateType` | 0 | 0 | 1 |
 
 ## 4. Performance at scale
 
 ESEF reports are large documents with few facts: the 2024 UKSEF reports of the big banks are
-140–150 MB of XHTML with 700–2,000 facts. Single process, offline cache, `crossfoot validate`:
+125–155 MB of XHTML with 700–2,000 facts; no report in the sample comes near "tens of
+thousands of facts" (ESEF tags the primary statements in detail and the notes as blocks). The
+ten largest reports by XHTML size and the two with the most facts besides, one process each,
+offline cache, `crossfoot validate`:
 
-{{PERF_TABLE}}
+| Report (filings.xbrl.org id) | Country, period | XHTML MB | Facts | Errors | Seconds | Peak RSS MB |
+|---|---|---:|---:|---:|---:|---:|
+| HSBC Holdings (16937) | GB 2024-12 | 153 | 1014 | 11 | 2.26 | 660 |
+| Santander (17032) | GB 2024-12 | 143 | 1951 | 0 | 2.62 | 905 |
+| 316 | IT 2021-12 | 138 | 691 | 0 | 2.67 | 702 |
+| Akola Group (26208) | LT 2026-06 | 137 | 732 | 1 | 2.31 | 515 |
+| Barclays (16941) | GB 2024-12 | 126 | 744 | 6 | 2.52 | 610 |
+| 13834 | ES 2024-01 | 112 | 662 | 12 | 1.76 | 470 |
+| ING Groep (12641) | NL 2023-12 | 108 | 796 | 27 | 1.96 | 502 |
+| 25829 | BE 2026-03 | 102 | 661 | 0 | 2.09 | 545 |
+| 13383 | BE 2023-12 | 92 | 480 | 8 | 1.90 | 464 |
+| 19805 | BE 2025-03 | 84 | 542 | 17 | 1.88 | 430 |
+| 19530 | IT 2025-05 | 22 | 855 | 0 | 0.96 | 290 |
+| BNP Paribas (12954) | FR 2023-12 | 32 | 794 | 0 | 1.67 | 447 |
 
-No report takes more than 5 s alone (10.7 s at worst inside a loaded parallel run) and none
-needs more than 1 GB (target: < 20 s, < 2 GB). Memory is about 4–6× the XHTML size (DOM plus
-the decompressed package). Arelle takes 49 s on average and 135 s at most on the same reports.
+No report takes more than 2.7 s alone (10.7 s at worst inside a heavily loaded parallel run
+earlier in the day) and none needs more than 0.9 GB (target: < 20 s, < 2 GB). Memory is about
+4–6× the XHTML size (DOM plus the decompressed package). Arelle takes 44 s on average and 135 s
+at most on the same 113 reports. A batch process that validates all 113 reports keeps every
+taxonomy version it has met in its document cache (about 980 documents) and peaks at 2.9 GB
+with two worker threads; that is the cache, not any one report.
 
 For Companies House filings the time goes into building and checking the taxonomy (DTS
 discovery 55–64 %, DTS validation 27 %; the filing itself is small). The locator resolution and
-the linkbase maps now use a cached per-base document lookup and Fx hashing (`c9206e4`, about 9 %
+the linkbase maps now use a cached per-base document lookup and Fx hashing (`9a697fa`, about 9 %
 less CPU per filing). A DTS cache shared across filings would remove most of the rest but needs
 `Loaded.dts` to become shareable (a frozen contract), so it is left as a proposal.
 
@@ -100,17 +295,18 @@ less CPU per filing). A DTS cache shared across filings would remove most of the
 
 | Commit | Found on | Fix |
 |---|---|---|
-| `5dbd3c7` | 3 CH filings ("Financials UK FRS") | `xsi:schemaLocation` hints on instance/inline roots must be loadable (`IOerror`), skipping namespaces already in the DTS and XHTML on inline documents, as Arelle does |
-| `ef6d0e1` | Danish ESEF filings (second ix target `DKGAAP` against the Danish GAAP taxonomy) | targets whose references are outside the default target's DTS are no longer validated against it (they produced dozens of false `xbrl.4.6:undeclaredElement` and `xbrldie:*` errors) nor dumped, as Arelle loads only the default target; also passes the last failing inline conformance variation (419/419) |
-| `e3dfc78` | ESEF filing with `<span x-id="…">`; Finnish package with `\` separators | XHTML attributes are checked against a table generated from the iXBRL 1.1 XHTML schema (`gen_xhtml_attrs.py`; `cvc-complex-type_3_2_2`); packages whose zip entries use `\` are `tpe:`/`rpe:invalidArchiveFormat` |
-| `4ce2243` | Croatian ESEF filing; UK ESEF filing; Czech ESEF filing | `//` in http(s) URI paths collapses (the IFRS schema was loaded twice under two URIs: hundreds of `xmlSchema:duplicateElement` plus a cascade of `xbrldte` errors); `META-INF/taxonomyPackage.xml` is validated against the Taxonomy Packages schema (`tpe:invalidMetaDataFile`); `ol`/`ul`/`dl`/`tr` content models (`cvc-complex-type_2_4_a/b`) |
-| `c49dd2b` | Lithuanian ESEF package with the audit opinion PDF beside its top directory | packages must hold a single top-level directory (`tpe:`/`rpe:invalidDirectoryStructure`) |
-| `c9206e4` | profiling the day file | faster DTS discovery (see Performance) |
+| `0024818` | 3 CH filings ("Financials UK FRS") | `xsi:schemaLocation` hints on instance/inline roots must be loadable (`IOerror`), skipping namespaces already in the DTS and XHTML on inline documents, as Arelle does |
+| `b4e3e68` | Danish ESEF filings (second ix target `DKGAAP` against the Danish GAAP taxonomy) | targets whose references are outside the default target's DTS are no longer validated against it (they produced dozens of false `xbrl.4.6:undeclaredElement` and `xbrldie:*` errors) nor dumped (Arelle without its inline-document-set plugin loads only the default target; the CLI's `validate_by_target`, merged from main, validates such targets over their own DTS); also passes the last failing inline conformance variation (419/419) |
+| `1177776` | ESEF filing with `<span x-id="…">`; Finnish package with `\` separators | XHTML attributes are checked against a table generated from the iXBRL 1.1 XHTML schema (`gen_xhtml_attrs.py`; `cvc-complex-type_3_2_2`); packages whose zip entries use `\` are `tpe:`/`rpe:invalidArchiveFormat` |
+| `8da58e7` | Croatian ESEF filing; UK ESEF filing; Czech ESEF filing | `//` in http(s) URI paths collapses (the IFRS schema was loaded twice under two URIs: hundreds of `xmlSchema:duplicateElement` plus a cascade of `xbrldte` errors); `META-INF/taxonomyPackage.xml` is validated against the Taxonomy Packages schema (`tpe:invalidMetaDataFile`); `ol`/`ul`/`dl`/`tr` content models (`cvc-complex-type_2_4_a/b`) |
+| `ec3d101` | Lithuanian ESEF package with the audit opinion PDF beside its top directory | packages must hold a single top-level directory (`tpe:`/`rpe:invalidDirectoryStructure`) |
+| `fecff76` | Maltese ESEF filings | the `http`/`https` (and `xbrl.org`/`www.xbrl.org`) spellings of a taxonomy URL are one DTS document (an extension importing the DTR types schema over https beside the IFRS taxonomy's http import had every type "defined more than once"); nested `ix:nonFraction` must agree on format, scale and unitRef but may differ in sign (basic EPS over a negative diluted EPS), as iXBRL 1.1 and Arelle say |
+| `9a697fa` | profiling the day file | faster DTS discovery (see Performance) |
 
-Each fix has a regression test (`crates/engine`, `crates/inline`, `crates/xml`). Before each
+Each fix has a regression test (`crates/engine`, `crates/inline`, `crates/xml`, `crates/dts`). Before each
 commit: xbrl21 604/606, dimensions 347/347, inline 418→419/419, formula 673/681, table
 364/364, xsd 10,062/10,085, ESEF 183/188 (crossfoot-pro built against this tree), and the
-403-filing compare 403/403 identical.
+403-filing compare 403/403 identical. After rebasing on main (versioning, taxonomy, EDINET, SEC transforms, `validate_by_target`) also enumerations 20/20, versioning 437/461, versioning-creation 368/425, unchanged from main.
 
 ## Differences left, all explained
 
@@ -123,7 +319,12 @@ was added, with whatever taxonomies were reachable then):
   Ukrainian taxonomy package that the repository's Arelle had mounted. Two Danish 2023/2026
   filings: the `DKGAAP` target's taxonomy (`archprod.service.eogs.dk/.../20221001`, `.../20251001`)
   answered 404 to the repository's Arelle, which then reports every fact of that target as
-  `ix11.12.1.2:missingReferences`; Crossfoot and Arelle (default) load only the default target.
+  `ix11.12.1.2:missingReferences`. The sweep runs `Engine::validate`, which validates only the
+  targets inside the default target's DTS; the CLI (`Engine::validate_by_target`, merged from
+  main) loads each target's own DTS and reports the same unreachable taxonomy as `IOerror`.
+- **Report package structure** is checked by the repository's Arelle and by Crossfoot but not
+  by the local Arelle harness (it opens the report inside the zip): the Lithuanian package with
+  a PDF beside its top-level directory.
 - **Checks the repository's Arelle version lacked**, which current Arelle (local run) and
   Crossfoot both report: `<ol>` inside `<ol>` (Czech 2020, `SCHEMAV_ELEMENT_CONTENT`), two
   schemas declaring the same types for one namespace (Maltese 2021; Arelle
@@ -147,7 +348,7 @@ ESEF, against local Arelle dumps:
 
 ## Still open
 
-- **ESEF sample size.** filings.xbrl.org allows about one request a minute, so {{ESEF_N}}
+- **ESEF sample size.** filings.xbrl.org allows about one request a minute, so 113
   packages were fetched in the time instead of 500; `esef_fetch.py` resumes where it stopped
   (`bench/corpus/esef/index`, `pkg`, `msgs`) and the stratified order means every further hour
   adds ~45 packages across all strata.
