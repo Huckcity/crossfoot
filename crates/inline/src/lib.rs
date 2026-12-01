@@ -14,6 +14,8 @@ pub mod codes;
 mod extract;
 mod registry_data;
 mod schema;
+pub mod sec_tr;
+mod sec_tr_data;
 mod text;
 pub mod transform;
 

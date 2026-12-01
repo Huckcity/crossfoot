@@ -980,206 +980,12 @@ fn tr5(name: &str, s: &str) -> R {
 // ------------------------------------------------------------------------------------
 // SEC transformations (2015-08-31 and later additions) without lookup tables
 
-const ONES: [&str; 20] = [
-    "zero",
-    "one",
-    "two",
-    "three",
-    "four",
-    "five",
-    "six",
-    "seven",
-    "eight",
-    "nine",
-    "ten",
-    "eleven",
-    "twelve",
-    "thirteen",
-    "fourteen",
-    "fifteen",
-    "sixteen",
-    "seventeen",
-    "eighteen",
-    "nineteen",
-];
-const TENS: [&str; 10] = [
-    "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
-];
-
-/// English number words ("one hundred twenty-three thousand", "no", "none") → integer text.
-fn words_to_number(s: &str) -> Option<String> {
-    let t = s.trim().to_lowercase();
-    let t = t.trim_end_matches('.');
-    if matches!(t, "no" | "none" | "nil") {
-        return Some("0".into());
-    }
-    let mut total: u128 = 0;
-    let mut current: u128 = 0;
-    let mut any = false;
-    for w in t
-        .split(|c: char| c.is_whitespace() || c == '-' || c == ',')
-        .filter(|w| !w.is_empty())
-    {
-        if w == "and" {
-            continue;
-        }
-        any = true;
-        if let Some(v) = ONES.iter().position(|x| *x == w) {
-            current += v as u128;
-        } else if let Some(v) = TENS.iter().position(|x| !x.is_empty() && *x == w) {
-            current += 10 * v as u128;
-        } else if w == "hundred" {
-            current = current.max(1) * 100;
-        } else {
-            let scale: u128 = match w {
-                "thousand" => 1_000,
-                "million" => 1_000_000,
-                "billion" => 1_000_000_000,
-                "trillion" => 1_000_000_000_000,
-                _ => return None,
-            };
-            total += current.max(1) * scale;
-            current = 0;
-        }
-    }
-    if !any {
-        return None;
-    }
-    Some((total + current).to_string())
-}
-
-fn duration(s: &str, unit: char) -> R {
-    let t = s.trim();
-    let v = if let Some(n) = crate::schema::is_decimal_lexical(t).then(|| t.to_string()) {
-        n
-    } else {
-        words_to_number(t).ok_or(Invalid)?
-    };
-    let d = crossfoot_core::Decimal::parse(&v).ok_or(Invalid)?;
-    if d.is_negative() {
-        return Err(Invalid);
-    }
-    let c = d.canonical();
-    Ok(match unit {
-        'Y' => format!("P{}Y", c),
-        'M' => format!("P{}M", c),
-        'W' => format!(
-            "P{}D",
-            crossfoot_core::Decimal::from_i64(7).mul(&d).canonical()
-        ),
-        'D' => format!("P{}D", c),
-        _ => format!("PT{}H", c),
-    })
-}
-
-/// "two years and six months", "1 year, 3 days" → `P2Y6M`, `P1Y3D` (weeks become days).
-fn duration_words(s: &str) -> R {
-    let t = s.trim().to_lowercase();
-    if matches!(t.as_str(), "no" | "none" | "nil" | "zero") {
-        return Ok("P0D".into());
-    }
-    let (mut y, mut m, mut d) = (0u128, 0u128, 0u128);
-    let mut any = false;
-    let mut pending: Vec<&str> = Vec::new();
-    for w in t
-        .split(|c: char| c.is_whitespace() || c == ',')
-        .filter(|w| !w.is_empty())
-    {
-        let unit = match w {
-            "year" | "years" => Some('Y'),
-            "month" | "months" => Some('M'),
-            "week" | "weeks" => Some('W'),
-            "day" | "days" => Some('D'),
-            _ => None,
-        };
-        match unit {
-            None => {
-                if w != "and" {
-                    pending.push(w);
-                }
-            }
-            Some(u) => {
-                let words = pending.join(" ");
-                pending.clear();
-                let n: u128 = if words.chars().all(|c| c.is_ascii_digit()) && !words.is_empty() {
-                    words.parse().map_err(|_| Invalid)?
-                } else {
-                    words_to_number(&words)
-                        .ok_or(Invalid)?
-                        .parse()
-                        .map_err(|_| Invalid)?
-                };
-                any = true;
-                match u {
-                    'Y' => y += n,
-                    'M' => m += n,
-                    'W' => d += 7 * n,
-                    _ => d += n,
-                }
-            }
-        }
-    }
-    if !any || !pending.is_empty() {
-        return Err(Invalid);
-    }
-    let mut out = String::from("P");
-    if y > 0 {
-        out.push_str(&format!("{}Y", y));
-    }
-    if m > 0 {
-        out.push_str(&format!("{}M", m));
-    }
-    if d > 0 || out.len() == 1 {
-        out.push_str(&format!("{}D", d));
-    }
-    Ok(out)
-}
-
+/// The SEC registry (`ixt-sec`), with the semantics of the SEC's EDGAR/transform plugin.
 fn sec(name: &str, s: &str) -> R {
-    let t = s.trim();
-    match name {
-        "numwordsen" | "num-word-en" => words_to_number(t).ok_or(Invalid),
-        "numinf" => Ok("INF".into()),
-        "numneginf" => Ok("-INF".into()),
-        "numnan" => Ok("NaN".into()),
-        "duryear" => duration(t, 'Y'),
-        "durmonth" => duration(t, 'M'),
-        "durweek" => duration(t, 'W'),
-        "durday" => duration(t, 'D'),
-        "durhour" => duration(t, 'H'),
-        "durwordsen" => duration_words(t),
-        "boolballotbox" => match t {
-            "☐" => Ok("false".into()),
-            "☑" | "☒" => Ok("true".into()),
-            _ => Err(Invalid),
-        },
-        "yesnoballotbox" => match t {
-            "☐" => Ok("No".into()),
-            "☑" | "☒" => Ok("Yes".into()),
-            _ => Err(Invalid),
-        },
-        "datequarterend" => {
-            let re_q = Regex::new(r"(?i)^\s*(?:(first|1st|second|2nd|third|3rd|fourth|4th|q[1-4])\s*(?:quarter)?|(q[1-4]))[\s,]*(\d{2}|\d{4})\s*$").map_err(|_| Invalid)?;
-            let c = re_q.captures(t).ok_or(Invalid)?;
-            let q = c
-                .get(1)
-                .or(c.get(2))
-                .map(|m| m.as_str().to_lowercase())
-                .ok_or(Invalid)?;
-            let qn = match q.as_str() {
-                "first" | "1st" | "q1" => 1,
-                "second" | "2nd" | "q2" => 2,
-                "third" | "3rd" | "q3" => 3,
-                _ => 4,
-            };
-            let y = yr4(&c[3]);
-            Ok(format!(
-                "{}-{}",
-                y,
-                ["03-31", "06-30", "09-30", "12-31"][qn - 1]
-            ))
-        }
-        _ => Err(TransformError::UnknownFormat),
+    match crate::sec_tr::apply(name, s) {
+        Some(v) => Ok(v),
+        None if crate::sec_tr::is_defined(name) => Err(Invalid),
+        None => Err(TransformError::UnknownFormat),
     }
 }
 
@@ -1512,9 +1318,11 @@ mod tests {
         ok(IXT_SEC, "numwordsen", "Twelve", "12");
         bad(IXT_SEC, "numwordsen", "lots");
         ok(IXT_SEC, "durday", "30", "P30D");
-        ok(IXT_SEC, "duryear", "five", "P5Y");
+        ok(IXT_SEC, "durday", "1.5", "P1DT12H");
+        bad(IXT_SEC, "duryear", "five");
+        ok(IXT_SEC, "duryear", "5.61", "P5Y7M9D");
         ok(IXT_SEC, "durweek", "2", "P14D");
-        ok(IXT_SEC, "durhour", "1.5", "PT1.5H");
+        ok(IXT_SEC, "durhour", "1.5", "PT1H");
         ok(IXT_SEC, "boolballotbox", "☒", "true");
         ok(IXT_SEC, "boolballotbox", "☐", "false");
         ok(IXT_SEC, "datequarterend", "Q3 2024", "2024-09-30");
@@ -1526,9 +1334,28 @@ mod tests {
         );
         ok(IXT_SEC, "numinf", "x", "INF");
         ok(IXT_SEC, "durwordsen", "two years and six months", "P2Y6M");
-        ok(IXT_SEC, "durwordsen", "1 year, 2 weeks", "P1Y14D");
-        ok(IXT_SEC, "durwordsen", "none", "P0D");
+        ok(IXT_SEC, "durwordsen", "five-year", "P5Y");
+        bad(IXT_SEC, "durwordsen", "1 year, 2 weeks");
         bad(IXT_SEC, "durwordsen", "a while");
+        ok(IXT_SEC, "stateprovnameen", "Indiana", "IN");
+        ok(IXT_SEC, "countrynameen", "British Virgin Islands", "VG");
+        ok(
+            IXT_SEC,
+            "edgarprovcountryen",
+            "British Virgin Islands",
+            "D8",
+        );
+        ok(IXT_SEC, "exchnameen", "Nasdaq", "NASDAQ");
+        ok(
+            IXT_SEC,
+            "entityfilercategoryen",
+            "Non-accelerated filer",
+            "Non-accelerated Filer",
+        );
+        assert_eq!(
+            t(IXT_SEC, "nosuchformat", "1"),
+            Err(TransformError::UnknownFormat)
+        );
     }
 
     #[test]
