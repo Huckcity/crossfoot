@@ -1145,6 +1145,7 @@ impl<'a> Proc<'a> {
             bindings: vec![],
             uaf: HashMap::new(),
             evals: vec![],
+            seen: Default::default(),
             exist_count: 0,
             sat: 0,
             unsat: 0,
@@ -1182,8 +1183,8 @@ impl<'a> Proc<'a> {
                     continue;
                 };
                 if self.dv_eq(self.dim_value(pf, &dim), self.dim_value(ef, &dim)) {
-                    let a = atomize(&vec![pd.clone()])?;
-                    let b = atomize(&vec![ev.clone()])?;
+                    let a = atomize(std::slice::from_ref(pd))?;
+                    let b = atomize(std::slice::from_ref(ev))?;
                     if let (Some(a), Some(b)) = (a.first(), b.first()) {
                         out.push(Item::Atomic(crossfoot_xpath::xdm::compare::arith(
                             a,

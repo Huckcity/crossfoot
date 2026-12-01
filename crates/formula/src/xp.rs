@@ -44,7 +44,7 @@ pub fn build_tree_with(
     b.start_document();
     map[0] = 0;
     for c in doc.root().children() {
-        copy(&mut b, c, &mut map, default_text);
+        copy_node(&mut b, c, &mut map, default_text);
     }
     b.end_document();
     let d = b.finish();
@@ -53,7 +53,7 @@ pub fn build_tree_with(
     (d, map)
 }
 
-fn copy(
+pub fn copy_node(
     b: &mut TreeBuilder,
     n: cx::Node<'_>,
     map: &mut Vec<u32>,
@@ -74,7 +74,7 @@ fn copy(
             let mut any = false;
             for c in n.children() {
                 any = true;
-                copy(b, c, map, default_text);
+                copy_node(b, c, map, default_text);
             }
             if !any {
                 if let Some(t) = default_text(n) {

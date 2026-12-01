@@ -182,24 +182,6 @@ fn qname_attr_eq(a: Node<'_>, av: &str, b: Node<'_>, bv: &str) -> bool {
     }
 }
 
-pub fn units_equal(a: Option<&Unit>, b: Option<&Unit>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => {
-            let mut an = a.numerator.clone();
-            let mut bn = b.numerator.clone();
-            let mut ad = a.denominator.clone();
-            let mut bd = b.denominator.clone();
-            an.sort_by_key(|q| q.clark());
-            bn.sort_by_key(|q| q.clark());
-            ad.sort_by_key(|q| q.clark());
-            bd.sort_by_key(|q| q.clark());
-            an == bn && ad == bd
-        }
-        _ => false,
-    }
-}
-
 impl<'a> Proc<'a> {
     pub fn ctx_of(&self, f: usize) -> Option<&'a Context> {
         let fi = &self.facts[f];
@@ -264,55 +246,12 @@ impl<'a> Proc<'a> {
         frag.map(|fr| self.inst.node(fr))
     }
 
-    pub fn is_tuple(&self, f: usize) -> bool {
-        self.facts[f].tuple
-    }
-
     pub fn aspect_match(&self, f1: Option<usize>, f2: usize, a: &Aspect) -> bool {
         let Some(f1) = f1 else { return false };
         if f1 == f2 {
             return true;
         }
-        match a {
-            Aspect::Location => return self.facts[f1].parent_x == self.facts[f2].parent_x,
-            Aspect::Concept => return self.facts[f1].concept == self.facts[f2].concept,
-            _ => {}
-        }
-        if self.is_tuple(f1) || self.is_tuple(f2) {
-            return self.is_tuple(f1) && self.is_tuple(f2);
-        }
-        if *a == Aspect::Unit {
-            return units_equal(self.unit_of(f1), self.unit_of(f2));
-        }
-        let (Some(c1), Some(c2)) = (self.ctx_of(f1), self.ctx_of(f2)) else {
-            return false;
-        };
-        if std::ptr::eq(c1, c2) {
-            return true;
-        }
-        match a {
-            Aspect::Period => c1.period == c2.period,
-            Aspect::Entity => {
-                c1.entity_scheme == c2.entity_scheme && c1.entity_id.trim() == c2.entity_id.trim()
-            }
-            Aspect::CSeg | Aspect::CScen => {
-                let seg = *a == Aspect::CSeg;
-                match (self.container_node(f1, seg), self.container_node(f2, seg)) {
-                    (None, None) => true,
-                    (Some(x), Some(y)) => xml_eq(x, y),
-                    (Some(x), None) | (None, Some(x)) => x.elements().next().is_none(),
-                }
-            }
-            Aspect::NSeg | Aspect::NScen => {
-                let seg = *a == Aspect::NSeg;
-                let x = self.non_dim_nodes(f1, seg);
-                let y = self.non_dim_nodes(f2, seg);
-                x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| xml_eq(*p, *q))
-            }
-            Aspect::Dim(d) => self.dv_eq(self.dim_value(f1, d), self.dim_value(f2, d)),
-            Aspect::Dims => true,
-            _ => true,
-        }
+        self.aspect_id(f1, a) == self.aspect_id(f2, a)
     }
 
     pub fn aspects_match(&self, f1: Option<usize>, f2: usize, aspects: &[Aspect]) -> bool {
@@ -349,5 +288,152 @@ pub fn dv_match(a: Option<DV>, b: Option<DV>) -> bool {
         (Some(DV::Typed(..)), _) | (_, Some(DV::Typed(..))) => false,
         (Some(x), Some(y)) => x.member() == y.member(),
         _ => false,
+    }
+}
+
+/// Canonical form of an XML subtree consistent with `xml_eq`: element names, attributes
+/// sorted by name (values normalized: numbers by value, QNames by expanded name), and
+/// non-ignorable children; simple content by its normalized string value.
+pub fn canon_xml(n: Node<'_>, out: &mut String) {
+    match n.kind() {
+        NodeKind::Text => {
+            out.push('T');
+            norm_value(n.parent_element(), n.text().unwrap_or(""), out);
+        }
+        NodeKind::Element => {
+            out.push('<');
+            out.push_str(&n.name().clark());
+            let mut atts: Vec<_> = n
+                .attributes()
+                .iter()
+                .filter(|x| {
+                    &*x.name.ns != crossfoot_core::ns::XSI || &*x.name.local != "schemaLocation"
+                })
+                .collect();
+            atts.sort_by_key(|a| a.name.clark());
+            for a in atts {
+                out.push(' ');
+                out.push_str(&a.name.clark());
+                out.push('=');
+                norm_value(Some(n), &a.value, out);
+            }
+            out.push('>');
+            let ch: Vec<_> = n.children().filter(|c| !ignorable(c)).collect();
+            if !ch.is_empty() && ch.iter().all(|c| c.kind() == NodeKind::Text) {
+                out.push('T');
+                norm_value(Some(n), &n.string_value(), out);
+            } else {
+                for c in ch {
+                    canon_xml(c, out);
+                }
+            }
+            out.push_str("</>");
+        }
+        _ => {}
+    }
+}
+
+fn norm_value(scope: Option<Node<'_>>, v: &str, out: &mut String) {
+    let t = v.trim();
+    if let Ok(x) = t.parse::<f64>() {
+        if !x.is_nan() {
+            out.push_str(&format!("#{:?}", x));
+            return;
+        }
+    }
+    if t.contains(':') {
+        if let Some(q) = scope.and_then(|s| crate::xp::resolve_qname(s, t)) {
+            out.push('Q');
+            out.push_str(&q.clark());
+            return;
+        }
+    }
+    out.push('S');
+    out.push_str(&t.replace('<', "&lt;"));
+}
+
+impl<'a> Proc<'a> {
+    /// Interned id of a fact's value for an aspect: two facts match on the aspect exactly
+    /// when their ids are equal (the semantics of `aspect_match`, which is built on it).
+    pub fn aspect_id(&self, f: usize, a: &Aspect) -> u32 {
+        let key = (f, a.clone());
+        if let Some(id) = self.aspect_ids.borrow().get(&key) {
+            return *id;
+        }
+        let canon = self.aspect_canon(f, a);
+        let id = {
+            let mut m = self.interned.borrow_mut();
+            let next = m.len() as u32 + 2;
+            *m.entry(canon).or_insert(next)
+        };
+        self.aspect_ids.borrow_mut().insert(key, id);
+        id
+    }
+
+    /// Aspect ids of a fact for several aspects (an index key).
+    pub fn aspect_sig(&self, f: usize, aspects: &[Aspect]) -> Vec<u32> {
+        aspects.iter().map(|a| self.aspect_id(f, a)).collect()
+    }
+
+    fn aspect_canon(&self, f: usize, a: &Aspect) -> String {
+        let fi = &self.facts[f];
+        match a {
+            Aspect::Location => return format!("L{}", fi.parent_x),
+            Aspect::Concept => return format!("C{}", fi.concept.clark()),
+            Aspect::Dims => return "*".into(),
+            _ => {}
+        }
+        if fi.tuple {
+            return "tuple".into();
+        }
+        if *a == Aspect::Unit {
+            return match self.unit_of(f) {
+                None => "U-".into(),
+                Some(u) => {
+                    let mut n: Vec<String> = u.numerator.iter().map(|q| q.clark()).collect();
+                    let mut d: Vec<String> = u.denominator.iter().map(|q| q.clark()).collect();
+                    n.sort();
+                    d.sort();
+                    format!("U{}/{}", n.join("*"), d.join("*"))
+                }
+            };
+        }
+        let Some(c) = self.ctx_of(f) else {
+            // no context: matches nothing but itself
+            return format!("noctx{}", f);
+        };
+        match a {
+            Aspect::Period => format!("P{:?}", c.period),
+            Aspect::Entity => format!("E{}|{}", c.entity_scheme, c.entity_id.trim()),
+            Aspect::CSeg | Aspect::CScen => {
+                let mut s = String::from(if *a == Aspect::CSeg { "S" } else { "R" });
+                if let Some(x) = self.container_node(f, *a == Aspect::CSeg) {
+                    if x.elements().next().is_some() {
+                        canon_xml(x, &mut s);
+                    }
+                }
+                s
+            }
+            Aspect::NSeg | Aspect::NScen => {
+                let mut s = String::from(if *a == Aspect::NSeg { "NS" } else { "NR" });
+                for x in self.non_dim_nodes(f, *a == Aspect::NSeg) {
+                    canon_xml(x, &mut s);
+                }
+                s
+            }
+            Aspect::Dim(d) => match self.dim_value(f, d) {
+                None => "D-".into(),
+                Some(DV::Explicit(m, _)) | Some(DV::Default(m)) => format!("Dm{}", m.clark()),
+                Some(DV::Typed(canon, fr, _)) => match self.inst.node(fr).elements().next() {
+                    Some(x) => {
+                        let mut s = String::from("Dx");
+                        canon_xml(x, &mut s);
+                        s
+                    }
+                    None => format!("Dt{}", canon),
+                },
+            },
+            _ => "*".into(),
+        }
     }
 }

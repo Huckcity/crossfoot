@@ -316,6 +316,7 @@ dependencies = [
 name = "crossfoot-formula"
 version = "0.1.0"
 dependencies = [
+ "crossfoot",
  "crossfoot-core",
  "crossfoot-xpath",
  "indexmap",

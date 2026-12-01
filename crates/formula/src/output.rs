@@ -1090,6 +1090,7 @@ impl<'a> Proc<'a> {
             bindings: vec![],
             uaf: HashMap::new(),
             evals: vec![],
+            seen: Default::default(),
             exist_count: 0,
             sat: 0,
             unsat: 0,

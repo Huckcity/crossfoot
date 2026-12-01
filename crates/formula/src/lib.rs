@@ -6,6 +6,7 @@
 
 #![allow(clippy::map_entry, clippy::type_complexity, clippy::too_many_arguments)]
 
+mod api;
 mod aspects;
 mod deps;
 mod eval;
@@ -16,8 +17,10 @@ mod model;
 mod output;
 mod relations;
 mod statics;
+mod target;
 mod xp;
 
+pub use api::{eval_xpath, filter_matches, Evaluator};
 use crossfoot_core::{Diagnostic, Dts, Instance};
 
 #[derive(Clone, Debug, Default)]
@@ -135,4 +138,22 @@ pub fn run(dts: &Dts, inst: &Instance, opts: &FormulaOptions) -> FormulaResult {
         res.output_instance = Some(output::serialize(&p, &out));
     }
     res
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn typed_parameter_expressions() {
+        assert_eq!(
+            super::typed_parameter_expr("{http://www.w3.org/2001/XMLSchema}date", "1984-02-29"),
+            "Q{http://www.w3.org/2001/XMLSchema}date('1984-02-29')"
+        );
+        assert_eq!(super::typed_parameter_expr("", "it's"), "'it''s'");
+        let o = super::FormulaOptions::with_typed_parameters(&[(
+            "p".into(),
+            "{http://www.w3.org/2001/XMLSchema}string".into(),
+            "hello".into(),
+        )]);
+        assert_eq!(o.parameters[0].0, "p");
+    }
 }

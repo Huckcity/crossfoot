@@ -297,7 +297,7 @@ impl<'a> Proc<'a> {
             .and_then(|b| b.fact)
     }
 
-    fn apply_filter(
+    pub(crate) fn apply_filter(
         &self,
         st: &EvalState,
         vb: &mut VB,
