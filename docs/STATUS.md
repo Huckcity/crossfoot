@@ -54,3 +54,7 @@ sharing one DTS across filings (proposal in WORKSTREAMS), more ESEF reports (fil
 - Code signing: copy ALGD's signing secrets (MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD,
   APPLE_TEAM_ID, AZURE_TENANT_ID/CLIENT_ID/CLIENT_SECRET) from Huckcity/cuerunner to Huckcity/crossfoot-pro (the
   classifier refused the automated copy); `desktop.yml` then signs and notarises automatically.
+
+## Community & Integration Issues (2026-12-02)
+
+- `erp-mafia/accounted` issue #4360 (open, optional single-binary iXBRL validator): https://github.com/erp-mafia/accounted/issues/4360
