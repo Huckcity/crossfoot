@@ -15,8 +15,11 @@
 - Tagger (`crossfoot tag`, Pro): strip-and-retag on 300 held-out CH filings — numeric P 0.896 / R 0.797,
   key document facts recall 0.858; judge `crossfoot-pro/bench-tagger`.
 - Scoreboard: XBRL 2.1 99.67%, XSTS 99.77%, Dimensions 100%, Inline 100%, Formula 98.83%, Table 100%,
-  UTR 100% (Pro), ESEF 100% (Pro); 403 Companies House filings identical to Arelle (facts + verdicts);
-  0.6 s/filing vs Arelle 57 s. UK pack = Arelle validate/UK on 142/143 filings.
+  UTR 100% (Pro), ESEF 100% (Pro); 403 Companies House filings identical to Arelle (facts + verdicts).
+  UK pack = Arelle validate/UK on 142/143 filings.
+- Speed, released CLI against Arelle 2.48.1, one process per filing, taxonomy caches warm (`bench/scripts/cli_speed.sh`,
+  `arelle_speed.sh`): 0.49 s vs 9.69 s median on 50 Companies House filings (v0.3.0); 0.90 s vs 14.05 s mean on 11
+  ESEF reports (v0.3.1, 11 Dec 2026; same findings on all but one Danish report, issue #5).
 - Releases: tag `vX.Y.Z` here and run `cargo publish --workspace` (18 crates); tag `vX.Y.Z` and `desktop-vX.Y.Z`
   in crossfoot-pro, which run the Slipway pipelines `.slipway/build.yaml` (CLI for 5 platforms) and
   `.slipway/desktop.yaml` (installers); `slipway artifact download`, then `gh release create`/`upload` with

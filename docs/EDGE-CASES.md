@@ -54,8 +54,11 @@ Last run: 1 December 2026, branch `edge-cases`.
 
 Final run: 39 minutes wall at 6 threads on the shared desktop, 0.60 CPU-seconds per
 filing, peak memory 1.5 GB for the whole process (one shared taxonomy cache). The first
-run, made while other agents kept the machine at load 40+, took 1 h 51 min. Arelle needs
-31–57 s per filing on the same machine.
+run, made while other agents kept the machine at load 40+, took 1 h 51 min. The Arelle dumps
+for this sample took 31–57 s per filing on the shared machine. These are in-process engine
+times; the figures users see come from the released CLI, one process per filing, on an idle
+machine (11 Dec 2026, 50 filings of the 5 Dec day file): Crossfoot v0.3.0 0.49 s median,
+Arelle 2.48.1 9.69 s (`bench/scripts/cli_speed.sh`, `arelle_speed.sh`).
 
 Error codes that fire on real filings (filings per code), all confirmed by Arelle:
 
