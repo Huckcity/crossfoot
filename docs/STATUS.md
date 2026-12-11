@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** LIVE at https://crossfoot.dev; v0.3.0 released 1 Dec 2026 (breadth: EDGAR, UKSEF, NL, ROS, EDINET, IRD, CIPC, Versioning, Enumerations, taxonomy diff, edge cases at scale).
+**Current milestone:** LIVE at https://crossfoot.dev; v0.3.1 released 11 Dec 2026 (ESEF suite 188/188, local files on Windows). v0.3.0 (1 Dec 2026) brought the breadth: EDGAR, UKSEF, NL, ROS, EDINET, IRD, CIPC, Versioning, Enumerations, taxonomy diff, edge cases at scale.
 
 ## Resume here
 
