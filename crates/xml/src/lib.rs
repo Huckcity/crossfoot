@@ -173,6 +173,8 @@ pub struct Document {
     pub has_doctype: bool,
     pub xml_version: Atom,
     pub encoding: Atom,
+    /// Well-formedness errors the parser recovered from (only with `ParseOptions::recover`).
+    pub recovered: Vec<XmlError>,
 }
 
 impl fmt::Debug for Document {
@@ -896,6 +898,38 @@ fn remove_dots(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_attribute_is_fatal_unless_recovering() {
+        let src = "<r>\n<a id=\"first\" n=\"1\" id=\"second\"/>\n</r>";
+        let e = parse("u", src.as_bytes(), &ParseOptions::default()).unwrap_err();
+        assert!(
+            e.message.contains("duplicate attribute 'id'"),
+            "{}",
+            e.message
+        );
+        assert_eq!(e.line, 2);
+
+        let opts = ParseOptions {
+            recover: true,
+            ..Default::default()
+        };
+        let doc = parse("u", src.as_bytes(), &opts).unwrap();
+        assert_eq!(doc.recovered.len(), 1);
+        assert!(doc.recovered[0]
+            .message
+            .contains("duplicate attribute 'id'"));
+        assert_eq!(doc.recovered[0].line, 2);
+        // libxml2 keeps the first value; the second is neither stored nor indexed
+        let a = doc.by_id("first").expect("first id indexed");
+        assert_eq!(a.attr("", "id"), Some("first"));
+        assert_eq!(a.attr("", "n"), Some("1"));
+        assert_eq!(a.attributes().len(), 2);
+        assert!(doc.by_id("second").is_none());
+
+        let clean = parse("u", b"<r a=\"1\"/>", &opts).unwrap();
+        assert!(clean.recovered.is_empty());
+    }
 
     #[test]
     fn empty_http_path_segments_collapse() {

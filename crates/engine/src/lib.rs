@@ -104,24 +104,35 @@ impl Engine {
         self
     }
 
-    fn parse_entry(&self, uri: &str) -> Result<Arc<crossfoot_core::Document>, Diagnostic> {
+    /// Parse an entry document. A repeated attribute is reported as `xmlSyntax` but the first
+    /// value is kept and loading goes on, as Arelle (libxml2 in recover mode) does, so the rest
+    /// of the report is still checked.
+    fn parse_entry(
+        &self,
+        uri: &str,
+    ) -> Result<(Arc<crossfoot_core::Document>, Vec<Diagnostic>), Diagnostic> {
         let bytes = self
             .resolver
             .fetch(uri)
             .map_err(|e| Diagnostic::error("IOerror", format!("cannot load {}: {}", uri, e)))?;
-        crossfoot_core::xml::parse(uri, &bytes, &Default::default())
-            .map(Arc::new)
-            .map_err(|e| {
-                Diagnostic::error(
-                    "xmlSyntax",
-                    format!("{} is not well-formed XML: {}", uri, e.message),
-                )
-                .at_loc(Some(crossfoot_core::Location {
-                    uri: uri.into(),
-                    line: e.line,
-                    col: e.col,
-                }))
-            })
+        let syntax = |e: &crossfoot_core::xml::XmlError| {
+            Diagnostic::error(
+                "xmlSyntax",
+                format!("{} is not well-formed XML: {}", uri, e.message),
+            )
+            .at_loc(Some(crossfoot_core::Location {
+                uri: uri.into(),
+                line: e.line,
+                col: e.col,
+            }))
+        };
+        let opts = crossfoot_core::xml::ParseOptions {
+            recover: true,
+            ..Default::default()
+        };
+        let doc = crossfoot_core::xml::parse(uri, &bytes, &opts).map_err(|e| syntax(&e))?;
+        let diags = doc.recovered.iter().map(syntax).collect();
+        Ok((Arc::new(doc), diags))
     }
 
     /// Load entry documents (absolute URIs or paths). Several inline documents form one set.
@@ -356,7 +367,10 @@ impl Engine {
         let mut docs = Vec::new();
         for e in entries {
             match self.parse_entry(e) {
-                Ok(d) => docs.push(d),
+                Ok((d, recovered)) => {
+                    docs.push(d);
+                    diags.extend(recovered);
+                }
                 Err(d) => diags.push(d),
             }
         }

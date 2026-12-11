@@ -35,7 +35,7 @@ Crossfoot Pro filing rules (same judges, private packs):
 
 | Judge | Cases | Pass |
 |---|---:|---:|
-| ESEF conformance suite 2024 | 188 | 97.34% |
+| ESEF conformance suite 2024 | 188 | 100% |
 | UKSEF conformance suite 3.0 | 88 | 100% |
 | SEC EDGAR filings vs Arelle's EDGAR plugin (EFM codes) | 300 filings | 99.67%, 0 false errors |
 | Netherlands SBR/KVK inline 2025 / NT20 | 237 / 51 | 96.20% / 100% |

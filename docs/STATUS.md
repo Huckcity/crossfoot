@@ -14,8 +14,8 @@
 
 - Tagger (`crossfoot tag`, Pro): strip-and-retag on 300 held-out CH filings — numeric P 0.896 / R 0.797,
   key document facts recall 0.858; judge `crossfoot-pro/bench-tagger`.
-- Scoreboard: XBRL 2.1 99.67%, XSTS 99.77%, Dimensions 100%, Inline 99.76%, Formula 98.68%, Table 100%,
-  UTR 100% (Pro), ESEF 97.34% (Pro); 403 Companies House filings identical to Arelle (facts + verdicts);
+- Scoreboard: XBRL 2.1 99.67%, XSTS 99.77%, Dimensions 100%, Inline 100%, Formula 98.83%, Table 100%,
+  UTR 100% (Pro), ESEF 100% (Pro); 403 Companies House filings identical to Arelle (facts + verdicts);
   0.6 s/filing vs Arelle 57 s. UK pack = Arelle validate/UK on 142/143 filings.
 - v0.1.0 released: official binaries for 5 platforms (built by `crossfoot-pro/.github/workflows/build.yml`,
   uploaded to the public release with `gh release upload`), crates on crates.io (publishing in order).

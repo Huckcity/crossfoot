@@ -178,7 +178,7 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
         let p = percent_encoding::percent_decode_str(p)
             .decode_utf8_lossy()
             .to_string();
-        return Some(PathBuf::from(p));
+        return Some(PathBuf::from(file_uri_path(&p, cfg!(windows))));
     }
     if u.starts_with('/') {
         return Some(PathBuf::from(u));
@@ -189,10 +189,41 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     None
 }
 
+/// The local path for what follows `file://` in a URI. On Windows `/C:/x` is the drive path
+/// `C:/x` and `host/share/x` is the UNC path `//host/share/x`.
+fn file_uri_path(rest: &str, windows: bool) -> String {
+    if windows {
+        let b = rest.as_bytes();
+        if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+            return rest[1..].to_string();
+        }
+        if !rest.is_empty() && !rest.starts_with('/') {
+            return format!("//{}", rest);
+        }
+    }
+    rest.to_string()
+}
+
 pub fn path_to_uri(p: &Path) -> String {
     let abs = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let s = abs.to_string_lossy().replace('\\', "/");
-    if s.starts_with('/') {
+    path_str_to_uri(&abs.to_string_lossy())
+}
+
+/// The `file://` URI for an absolute path. `canonicalize` on Windows returns verbatim paths
+/// (`\\?\C:\x`, `\\?\UNC\host\share\x`); left in, the `?` would start the URI's query, and every
+/// relative reference in the document would resolve against `file:////`.
+fn path_str_to_uri(s: &str) -> String {
+    let (s, unc) = if let Some(r) = s.strip_prefix(r"\\?\UNC\") {
+        (r, true)
+    } else if let Some(r) = s.strip_prefix(r"\\?\") {
+        (r, false)
+    } else if let Some(r) = s.strip_prefix(r"\\") {
+        (r, true)
+    } else {
+        (s, false)
+    };
+    let s = s.replace('\\', "/");
+    if unc || s.starts_with('/') {
         format!("file://{}", s)
     } else {
         format!("file:///{}", s)
@@ -439,4 +470,39 @@ pub fn read_zip_entries(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, ResolveE
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_verbatim_paths_become_file_uris() {
+        let uri = path_str_to_uri(r"\\?\C:\Users\a\report.html");
+        assert_eq!(uri, "file:///C:/Users/a/report.html");
+        // a relative schemaRef resolves beside the report, not against `file:////`
+        assert_eq!(xml::resolve_uri(&uri, "a.xsd"), "file:///C:/Users/a/a.xsd");
+        assert_eq!(
+            path_str_to_uri(r"\\?\UNC\host\share\r.html"),
+            "file://host/share/r.html"
+        );
+        assert_eq!(
+            path_str_to_uri(r"\\host\share\r.html"),
+            "file://host/share/r.html"
+        );
+        assert_eq!(path_str_to_uri(r"C:\x\r.html"), "file:///C:/x/r.html");
+        assert_eq!(path_str_to_uri("/tmp/r.html"), "file:///tmp/r.html");
+    }
+
+    #[test]
+    fn file_uris_become_local_paths() {
+        assert_eq!(file_uri_path("/C:/Users/a/a.xsd", true), "C:/Users/a/a.xsd");
+        assert_eq!(
+            file_uri_path("host/share/a.xsd", true),
+            "//host/share/a.xsd"
+        );
+        assert_eq!(file_uri_path("/tmp/a.xsd", true), "/tmp/a.xsd");
+        assert_eq!(file_uri_path("/tmp/a.xsd", false), "/tmp/a.xsd");
+        assert_eq!(file_uri_path("/C:/x", false), "/C:/x");
+    }
 }
