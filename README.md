@@ -43,7 +43,7 @@ Crossfoot Pro filing rules (same judges, private packs):
 | Hong Kong IRD | 156 | 97.44% |
 | Ireland ROS, South Africa CIPC, Units Registry | 6 / 2 / 20 | 100% |
 
-Speed as a user runs it, one process per filing, on 50 Companies House filings from the 5 Dec 2026 day file, same idle machine: the v0.3.0 Linux release binary takes 0.49 s per filing (median), Arelle 2.48.1 takes 9.69 s, with the same verdict on all 50. Method and commands: `bench/scripts/cli_speed.sh` and `bench/scripts/arelle_speed.sh`.
+Speed as a user runs it, one process per filing, on 50 Companies House filings from the 5 Dec 2026 day file, same idle machine: the v0.3.0 Linux release binary takes 0.49 s per filing (median), Arelle 2.48.1 takes 9.69 s, with the same verdict on all 50. On 11 ESEF reports the v0.3.1 binary takes 0.90 s per report (mean), Arelle 14.05 s. Method and commands: `bench/scripts/cli_speed.sh` and `bench/scripts/arelle_speed.sh`.
 
 "Strict" scoring: the verdict, the expected error code and any expected output must all match.
 <!-- numbers:end -->
