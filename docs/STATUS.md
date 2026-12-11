@@ -17,15 +17,17 @@
 - Scoreboard: XBRL 2.1 99.67%, XSTS 99.77%, Dimensions 100%, Inline 100%, Formula 98.83%, Table 100%,
   UTR 100% (Pro), ESEF 100% (Pro); 403 Companies House filings identical to Arelle (facts + verdicts);
   0.6 s/filing vs Arelle 57 s. UK pack = Arelle validate/UK on 142/143 filings.
-- v0.1.0 released: official binaries for 5 platforms (built by `crossfoot-pro/.github/workflows/build.yml`,
-  uploaded to the public release with `gh release upload`), crates on crates.io (publishing in order).
+- Releases: tag `vX.Y.Z` here and run `cargo publish --workspace` (18 crates); tag `vX.Y.Z` and `desktop-vX.Y.Z`
+  in crossfoot-pro, which run the Slipway pipelines `.slipway/build.yaml` (CLI for 5 platforms) and
+  `.slipway/desktop.yaml` (installers); `slipway artifact download`, then `gh release create`/`upload` with
+  `SHA256SUMS` here. Then the site (crossfoot-site: numbers, version strings, `/app/` and `container/pkg` wasm).
 - CLI: validate, facts, dump, table, convert (xBRL-JSON/CSV/XML), render (HTML/JSON), licence; Pro gating.
 - Browser app at the preview `/app/` (wasm engine, taxonomy mirror, viewer, validation panel).
 - Licence service proven in the ALGD Tests sandbox (buy, renew, refund/cancel → revoked).
 - Fuzzing: `fuzz/` (5 targets); found and fixed 5 crash classes, then clean reruns (engine/xml/package/schema 40 min,
   engine/values 30 min). XML entity-expansion budget added (billion laughs, found by the API security review).
 - Crossfoot Desktop (Tauri 2, crossfoot-pro `app/desktop`): native engine + rule packs, viewer, statements,
-  exports, batch, licence; e2e via tauri-driver; bundles build on Linux/macOS/Windows (`desktop.yml`, unsigned).
+  exports, batch, licence; e2e via tauri-driver; bundles build on Linux/macOS/Windows (`.slipway/desktop.yaml`, unsigned).
 - Hosted API on the preview (`/api/`, crossfoot-site): Worker for auth/metering/billing + engine in a Cloudflare
   Container; keys hashed in D1; Stripe meter for overage; sandbox e2e passed; `docs/API-SECURITY.md` in the site repo.
 - crates.io: all 16 crates at 0.1.0.
@@ -51,9 +53,10 @@ sharing one DTS across filings (proposal in WORKSTREAMS), more ESEF reports (fil
 - Stripe dashboard re-authentication to create the restricted live key `crossfoot-api-worker` (Checkout Sessions
   write, meter events write, Subscriptions/Customers/Prices/Products read) → `secrets set CROSSFOOT_STRIPE_API_KEY`,
   then Secrets Store binding STRIPE_KEY_STORE in `wrangler.live.jsonc`. Until then API overage queues in D1.
-- Code signing: copy ALGD's signing secrets (MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD,
-  APPLE_TEAM_ID, AZURE_TENANT_ID/CLIENT_ID/CLIENT_SECRET) from Huckcity/cuerunner to Huckcity/crossfoot-pro (the
-  classifier refused the automated copy); `desktop.yml` then signs and notarises automatically.
+- Code signing: ALGD's signing credentials (MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD,
+  APPLE_TEAM_ID, AZURE_TENANT_ID/CLIENT_ID/CLIENT_SECRET) as Slipway secrets on crossfoot-pro (the classifier
+  refused an automated copy); `.slipway/desktop.yaml` then needs the signing steps the old GitHub workflow had
+  (crossfoot-pro `7261008^:.github/workflows/desktop.yml`). Until then installers are unsigned.
 
 ## Community & Integration Issues (2026-12-02)
 
