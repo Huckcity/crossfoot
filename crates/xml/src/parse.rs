@@ -14,6 +14,10 @@ pub struct ParseOptions {
     pub strip_whitespace_text: bool,
     /// Index `id` attributes (unqualified) in addition to `xml:id`.
     pub index_ids: bool,
+    /// Recover from a repeated attribute the way libxml2 (and so Arelle) does: keep the first
+    /// value, record the error in `Document::recovered` and go on parsing. The document is
+    /// still not well-formed; the caller reports the recorded errors.
+    pub recover: bool,
 }
 
 impl Default for ParseOptions {
@@ -21,6 +25,7 @@ impl Default for ParseOptions {
         ParseOptions {
             strip_whitespace_text: false,
             index_ids: true,
+            recover: false,
         }
     }
 }
@@ -178,6 +183,7 @@ struct Builder<'s> {
     opts: ParseOptions,
     text_buf: String,
     text_start: u32,
+    recovered: Vec<XmlError>,
 }
 
 impl<'s> Builder<'s> {
@@ -790,11 +796,16 @@ impl<'s> Builder<'s> {
                 .iter()
                 .any(|a| a.name == an)
             {
-                return Err(err_at(
+                let e = err_at(
                     self.src,
                     ra.offset as usize,
                     format!("duplicate attribute '{}'", an.lexical()),
-                ));
+                );
+                if self.opts.recover {
+                    self.recovered.push(e);
+                    continue;
+                }
+                return Err(e);
             }
             let value: Atom = Arc::from(ra.value.as_str());
             if self.opts.index_ids
@@ -901,6 +912,7 @@ fn parse_inner(
         opts: opts.clone(),
         text_buf: String::new(),
         text_start: 0,
+        recovered: Vec::new(),
     };
     let (has_doctype, version) = b.run()?;
     let mut line_starts = vec![0u32];
@@ -922,5 +934,6 @@ fn parse_inner(
         has_doctype,
         xml_version: Arc::from(version.as_str()),
         encoding: Arc::from(enc),
+        recovered: b.recovered,
     })
 }
