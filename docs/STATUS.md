@@ -22,15 +22,16 @@
   `.slipway/desktop.yaml` (installers); `slipway artifact download`, then `gh release create`/`upload` with
   `SHA256SUMS` here. Then the site (crossfoot-site: numbers, version strings, `/app/` and `container/pkg` wasm).
 - CLI: validate, facts, dump, table, convert (xBRL-JSON/CSV/XML), render (HTML/JSON), licence; Pro gating.
-- Browser app at the preview `/app/` (wasm engine, taxonomy mirror, viewer, validation panel).
-- Licence service proven in the ALGD Tests sandbox (buy, renew, refund/cancel → revoked).
+- Browser app at https://crossfoot.dev/app/ (wasm engine, taxonomy mirror, viewer, validation panel).
+- Licence service live at crossfoot.dev (the CLI's default), proven in the ALGD Tests sandbox first (buy, renew,
+  refund/cancel → revoked).
 - Fuzzing: `fuzz/` (5 targets); found and fixed 5 crash classes, then clean reruns (engine/xml/package/schema 40 min,
   engine/values 30 min). XML entity-expansion budget added (billion laughs, found by the API security review).
 - Crossfoot Desktop (Tauri 2, crossfoot-pro `app/desktop`): native engine + rule packs, viewer, statements,
   exports, batch, licence; e2e via tauri-driver; bundles build on Linux/macOS/Windows (`.slipway/desktop.yaml`, unsigned).
-- Hosted API on the preview (`/api/`, crossfoot-site): Worker for auth/metering/billing + engine in a Cloudflare
+- Hosted API at https://crossfoot.dev/api/ (crossfoot-site): Worker for auth/metering/billing + engine in a Cloudflare
   Container; keys hashed in D1; Stripe meter for overage; sandbox e2e passed; `docs/API-SECURITY.md` in the site repo.
-- crates.io: all 16 crates at 0.1.0.
+- crates.io: all 18 crates at 0.3.1.
 
 ## Breadth vs Arelle (after wave 4)
 
@@ -42,10 +43,8 @@ sharing one DTS across filings (proposal in WORKSTREAMS), more ESEF reports (fil
 
 ## Next actions
 
-1. Launch once approved: custom domain on the site Worker, `wrangler.live.jsonc` with live Stripe objects (licences
-   + API meter), live D1, then point the CLI's licence service default at the domain.
-2. Tagger beyond the targets' edge (P 0.9 / R 0.8): more statement phrasings, DOCX/PDF inputs, FRS 102 full accounts.
-3. Per-target DTS for inline (last inline variation); EFM pack (SEC filings + Arelle EFM judge); single-instance
+1. Tagger beyond the targets' edge (P 0.9 / R 0.8): more statement phrasings, DOCX/PDF inputs, FRS 102 full accounts.
+2. Per-target DTS for inline (last inline variation); single-instance
    desktop window; publish comparisons against commercial validators.
 
 ## Owed by Adam
