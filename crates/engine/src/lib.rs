@@ -1213,7 +1213,7 @@ mod tests {
         let present = two_targets("tgt-named-present", true);
         let engine = Engine::new(Arc::new(default_resolver(&[])))
             .with_inline_target(InlineTarget::parse("OTHER"));
-        let loaded = engine.load(&[present.clone()]);
+        let loaded = engine.load(std::slice::from_ref(&present));
         assert!(loaded
             .dts
             .documents
