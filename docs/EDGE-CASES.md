@@ -325,6 +325,12 @@ was added, with whatever taxonomies were reachable then):
   `ix11.12.1.2:missingReferences`. The sweep runs `Engine::validate`, which validates only the
   targets inside the default target's DTS; the CLI (`Engine::validate_by_target`, merged from
   main) loads each target's own DTS and reports the same unreachable taxonomy as `IOerror`.
+  Checked 12 Dec 2026 on Cadeler (filing 25905): Arelle 2.48.1 with `--plugins validate/ESEF
+  --disclosureSystem esef` reports 32 errors (31 `missingReferences` plus the 404), and with
+  `--plugins inlineXbrlDocumentSet` 33, the same as the repository. Plain Arelle without
+  plugins loads only the default target and reports none. `--inline-target '(default)'`
+  matches Arelle's `--inlineTarget "(default)"`: 0 errors, and the 329 facts are identical to
+  Arelle's dump.
 - **Report package structure** is checked by the repository's Arelle and by Crossfoot but not
   by the local Arelle harness (it opens the report inside the zip): the Lithuanian package with
   a PDF beside its top-level directory.

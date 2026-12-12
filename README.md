@@ -65,7 +65,15 @@ crossfoot validate report.xbrl --calc 11    # Calculations 1.1 (round-to-nearest
 crossfoot validate --offline --package frc-2026.zip accounts.html
 crossfoot facts accounts.html               # tab-separated facts
 crossfoot dump accounts.html                # canonical JSON (facts + error codes)
+crossfoot validate --inline-target '(default)' report.zip   # one ix target only
 ```
+
+A report with several Inline XBRL targets is validated target by target, each over the taxonomy
+its own references name, as Arelle does with its ESEF or inline document set plugin (and as
+filings.xbrl.org reports). Danish ESEF reports carry a second `DKGAAP` target and UKSEF reports a
+`UKFRS` one. If a target's taxonomy can't be loaded, that's an `IOerror`, as it is in Arelle.
+`--inline-target` picks one target, like Arelle's `--inlineTarget`: `'(default)'` for the facts
+without a `target` attribute (the ESEF report itself), or a name such as `DKGAAP`.
 
 Taxonomies are cached in `~/.cache/crossfoot/taxonomies` (Arelle-compatible layout, so an
 existing Arelle cache works with `--cache ~/.config/arelle/cache`).

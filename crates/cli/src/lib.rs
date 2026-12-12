@@ -44,9 +44,21 @@ enum Cmd {
         /// Filing rule packs: esef, uk, efm, utr (comma-separated).
         #[arg(long, value_delimiter = ',')]
         rules: Vec<String>,
+        /// Inline XBRL target to load, as Arelle's --inlineTarget: '(default)' for the facts
+        /// without a target attribute, or a target name such as DKGAAP or UKFRS. Without it,
+        /// every target is validated over its own taxonomy (as Arelle with its ESEF or
+        /// inline document set plugin).
+        #[arg(long, value_name = "TARGET")]
+        inline_target: Option<String>,
     },
     /// Print the canonical fact dump (JSON) used by the conformance judges.
-    Dump { files: Vec<String> },
+    Dump {
+        files: Vec<String>,
+        /// Inline XBRL target to dump: '(default)' or a target name (default: every target
+        /// covered by the loaded taxonomy).
+        #[arg(long, value_name = "TARGET")]
+        inline_target: Option<String>,
+    },
     /// List facts as a table.
     Facts { files: Vec<String> },
     /// Lay out Table Linkbase tables (layout model XML) for a taxonomy or an instance (Pro).
@@ -170,6 +182,13 @@ enum VersioningCmd {
         #[arg(long)]
         json: bool,
     },
+}
+
+fn with_target(engine: Engine, target: Option<&str>) -> Engine {
+    match target {
+        Some(t) => engine.with_inline_target(crossfoot::InlineTarget::parse(t)),
+        None => engine,
+    }
 }
 
 fn load_taxonomy(engine: &Engine, entry: &str) -> anyhow::Result<crossfoot::Loaded> {
@@ -645,7 +664,9 @@ pub fn main_with(
             no_dimensions,
             formula,
             rules,
+            inline_target,
         } => {
+            let engine = with_target(engine, inline_target.as_deref());
             if formula || !rules.is_empty() {
                 refresh_revocations();
                 let ent = entitlements()?;
@@ -693,7 +714,11 @@ pub fn main_with(
                 std::process::exit(1);
             }
         }
-        Cmd::Dump { files } => {
+        Cmd::Dump {
+            files,
+            inline_target,
+        } => {
+            let engine = with_target(engine, inline_target.as_deref());
             let entries: Vec<String> = files.iter().map(|f| path_or_uri(f)).collect();
             let loaded = engine.load(&entries);
             let diags = engine.validate(&loaded, &ValidateOptions::default());
