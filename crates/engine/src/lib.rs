@@ -70,6 +70,49 @@ pub struct Engine {
     pub cache: Arc<DocCache>,
     /// Registered filing rule packs (Crossfoot Pro registers its packs here).
     pub rule_packs: Vec<Arc<dyn crossfoot_core::rules::RulePack>>,
+    /// Which Inline XBRL target(s) `load` keeps.
+    pub inline_target: InlineTarget,
+}
+
+/// The Inline XBRL target(s) to load, as Arelle's `--inlineTarget` option (inline document
+/// set plugin). A document set can carry several targets with different taxonomies: Danish
+/// ESEF reports carry a `DKGAAP` target for the Danish Business Authority, UKSEF reports a
+/// `UKFRS` one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum InlineTarget {
+    /// Every target, each validated over the DTS of its own references. This is what Arelle
+    /// does with the inline document set or ESEF plugin loaded, and what filings.xbrl.org
+    /// reports. (Plain Arelle without plugins loads the default target only.)
+    #[default]
+    All,
+    /// Only the facts without a `target` attribute (Arelle's `(default)`).
+    Default,
+    /// Only the facts of this named target, over the DTS of that target's references.
+    Named(String),
+}
+
+impl InlineTarget {
+    /// Parse an Arelle-style target argument: `(default)` or a target name.
+    pub fn parse(s: &str) -> InlineTarget {
+        match s {
+            "(default)" => InlineTarget::Default,
+            n => InlineTarget::Named(n.to_string()),
+        }
+    }
+
+    /// `None` keeps every target; `Some(t)` keeps only the instance whose target is `t`.
+    fn only(&self) -> Option<Option<&str>> {
+        match self {
+            InlineTarget::All => None,
+            InlineTarget::Default => Some(None),
+            InlineTarget::Named(n) => Some(Some(n.as_str())),
+        }
+    }
+}
+
+fn target_label(t: Option<&str>) -> String {
+    t.map(|t| t.to_string())
+        .unwrap_or_else(|| "(default)".to_string())
 }
 
 /// A resolver with the standard schemas and optional extra cache directories.
@@ -92,7 +135,14 @@ impl Engine {
             resolver,
             cache: Arc::new(DocCache::new()),
             rule_packs: Vec::new(),
+            inline_target: InlineTarget::All,
         }
+    }
+
+    /// Load only the given Inline XBRL target(s) (default: every target).
+    pub fn with_inline_target(mut self, target: InlineTarget) -> Engine {
+        self.inline_target = target;
+        self
     }
 
     /// Register rule pack providers.
@@ -279,6 +329,7 @@ impl Engine {
             resolver: Arc::new(overlay),
             cache: self.cache.clone(),
             rule_packs: self.rule_packs.clone(),
+            inline_target: self.inline_target.clone(),
         };
         let mut loaded = if !manifest_sets.is_empty() {
             sub.load_sets(&manifest_sets)
@@ -391,7 +442,38 @@ impl Engine {
             .cloned()
             .collect();
         if !inline_docs.is_empty() {
-            let set = crossfoot_inline::load_document_set(inline_docs.clone());
+            let mut set = crossfoot_inline::load_document_set(inline_docs.clone());
+            if let Some(keep) = self.inline_target.only() {
+                // As Arelle's --inlineTarget: only the selected target is loaded, and the DTS
+                // comes from that target's own references.
+                let present: Vec<String> = set
+                    .instances
+                    .iter()
+                    .map(|i| target_label(target_of(i).as_deref()))
+                    .collect();
+                set.instances.retain(|i| target_of(i).as_deref() == keep);
+                if set.instances.is_empty() {
+                    // Arelle only warns (arelle:ixdsTargetNotDefined) and validates nothing;
+                    // an error keeps a mistyped target from passing as a clean report.
+                    diags.push(Diagnostic::error(
+                        "crossfoot:inlineTargetNotDefined",
+                        format!(
+                            "inline target {} is not in this document set (its targets: {})",
+                            target_label(keep),
+                            present.join(", ")
+                        ),
+                    ));
+                    return Loaded {
+                        entries: entries.to_vec(),
+                        package: None,
+                        kind: InputKind::Inline,
+                        dts: Dts::empty(),
+                        instances: vec![],
+                        diags,
+                        inline: Some(set),
+                    };
+                }
+            }
             let mut refs: Vec<String> = Vec::new();
             // The DTS comes from the default target's references (what Arelle loads); other
             // targets fall back to theirs only when the default target has none.
@@ -508,7 +590,10 @@ impl Engine {
     }
 
     /// Run the selected validations with each Inline XBRL target over its own DTS, as
-    /// Arelle does (it loads every target of a document set as a separate report). `load`
+    /// Arelle does with its inline document set or ESEF plugin (it loads every target of a
+    /// document set as a separate report; `Engine::inline_target` narrows this, as Arelle's
+    /// `--inlineTarget` does). A target whose taxonomy cannot be loaded is therefore an
+    /// error, as in Arelle's ESEF validation and filings.xbrl.org. `load`
     /// builds one DTS from the default target's references; a target whose references
     /// differ (UKSEF's `UKFRS` target points at the FRC taxonomy, KVK's
     /// `filing-information` target at the KVK "other" entry point) is validated here over a
@@ -531,6 +616,14 @@ impl Engine {
             .instances
             .iter()
             .find(|i| matches!(&i.source, InstanceSource::Inline { target: None, .. }))
+            .or_else(|| {
+                // a single named target selected: `load` built the DTS from its references
+                if self.inline_target == InlineTarget::All {
+                    None
+                } else {
+                    loaded.instances.iter().find(|i| !refs_of(i).is_empty())
+                }
+            })
             .map(&refs_of)
             .unwrap_or_default();
         let (mut own, mut rest) = (Vec::new(), Vec::new());
@@ -711,8 +804,9 @@ impl Engine {
                 out.push(Diagnostic::info(
                     "crossfoot:targetNotValidated",
                     format!(
-                        "inline target {} references a taxonomy outside the loaded DTS; its \
-                         facts are not validated or dumped (load it as its own report)",
+                        "inline target {} references a taxonomy outside the loaded DTS (another \
+                         target's, or one that could not be loaded); its facts are not \
+                         validated or dumped",
                         target_of(inst).unwrap_or_default()
                     ),
                 ));
@@ -1032,6 +1126,117 @@ mod tests {
         let dump = engine.dump(&loaded, &diags);
         assert_eq!(dump.facts.len(), 1);
         assert_eq!(dump.facts[0].c, "{http://a}X");
+    }
+
+    /// A document set with a default target (a.xsd, present) and a target OTHER whose
+    /// schema b.xsd exists only when `with_b` (a Danish report's DKGAAP target points at a
+    /// taxonomy URL that answers 404).
+    fn two_targets(name: &str, with_b: bool) -> String {
+        let d = tmpdir(name);
+        let schema = |ns: &str, el: &str| {
+            format!(
+                r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xbrli="http://www.xbrl.org/2003/instance"
+ targetNamespace="{ns}" elementFormDefault="qualified">
+<xs:import namespace="http://www.xbrl.org/2003/instance" schemaLocation="http://www.xbrl.org/2003/xbrl-instance-2003-12-31.xsd"/>
+<xs:element name="{el}" id="x_{el}" type="xbrli:stringItemType" substitutionGroup="xbrli:item" xbrli:periodType="duration"/>
+</xs:schema>"#
+            )
+        };
+        std::fs::write(d.join("a.xsd"), schema("http://a", "X")).unwrap();
+        if with_b {
+            std::fs::write(d.join("b.xsd"), schema("http://b", "Y")).unwrap();
+        }
+        let f = d.join("report.html");
+        std::fs::write(
+            &f,
+            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+ xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:a="http://a" xmlns:b="http://b">
+<head><title>t</title></head><body><div style="display:none"><ix:header>
+<ix:references><link:schemaRef xlink:type="simple" xlink:href="a.xsd"/></ix:references>
+<ix:references target="OTHER"><link:schemaRef xlink:type="simple" xlink:href="b.xsd"/></ix:references>
+<ix:resources><xbrli:context id="c"><xbrli:entity><xbrli:identifier scheme="http://s">1</xbrli:identifier></xbrli:entity>
+<xbrli:period><xbrli:startDate>2024-01-01</xbrli:startDate><xbrli:endDate>2024-12-31</xbrli:endDate></xbrli:period></xbrli:context></ix:resources>
+</ix:header></div>
+<ix:nonNumeric name="a:X" contextRef="c">x</ix:nonNumeric>
+<ix:nonNumeric name="b:Y" contextRef="c" target="OTHER">y</ix:nonNumeric>
+</body></html>"#,
+        )
+        .unwrap();
+        path_or_uri(&f.to_string_lossy())
+    }
+
+    /// (error codes from validate_by_target, concepts of the dumped facts)
+    fn run_target(entry: &str, target: InlineTarget) -> (Vec<String>, Vec<String>) {
+        let engine = Engine::new(Arc::new(default_resolver(&[]))).with_inline_target(target);
+        let loaded = engine.load(&[entry.to_string()]);
+        let dumped = engine.dump(
+            &loaded,
+            &engine.validate(&loaded, &ValidateOptions::default()),
+        );
+        let diags = engine.validate_by_target(loaded, &ValidateOptions::default());
+        let mut errors: Vec<String> = diags
+            .iter()
+            .filter(|d| d.is_error())
+            .map(|d| d.code.to_string())
+            .collect();
+        errors.sort();
+        (errors, dumped.facts.iter().map(|f| f.c.clone()).collect())
+    }
+
+    #[test]
+    fn every_target_is_validated_by_default_so_an_unloadable_target_taxonomy_is_an_error() {
+        // Arelle with its ESEF or inline document set plugin, and filings.xbrl.org, report the
+        // missing DKGAAP taxonomy of a Danish ESEF report as errors.
+        let e = two_targets("tgt-all", false);
+        let (errors, facts) = run_target(&e, InlineTarget::All);
+        assert_eq!(errors, ["IOerror"]);
+        assert_eq!(facts, ["{http://a}X"]);
+    }
+
+    #[test]
+    fn default_target_selection_skips_the_other_targets() {
+        // Arelle --inlineTarget "(default)": the ESEF report alone, no errors
+        let e = two_targets("tgt-default", false);
+        let (errors, facts) = run_target(&e, InlineTarget::parse("(default)"));
+        assert!(errors.is_empty(), "{:?}", errors);
+        assert_eq!(facts, ["{http://a}X"]);
+    }
+
+    #[test]
+    fn named_target_selection_loads_only_that_targets_taxonomy() {
+        let missing = two_targets("tgt-named-missing", false);
+        let (errors, facts) = run_target(&missing, InlineTarget::parse("OTHER"));
+        assert_eq!(errors, ["IOerror"]);
+        assert!(facts.is_empty(), "{:?}", facts);
+
+        let present = two_targets("tgt-named-present", true);
+        let engine = Engine::new(Arc::new(default_resolver(&[])))
+            .with_inline_target(InlineTarget::parse("OTHER"));
+        let loaded = engine.load(&[present.clone()]);
+        assert!(loaded
+            .dts
+            .documents
+            .iter()
+            .all(|d| !d.uri.ends_with("/a.xsd")));
+        let (errors, facts) = run_target(&present, InlineTarget::parse("OTHER"));
+        assert!(errors.is_empty(), "{:?}", errors);
+        assert_eq!(facts, ["{http://b}Y"]);
+    }
+
+    #[test]
+    fn an_undefined_target_is_an_error_naming_the_targets_present() {
+        let e = two_targets("tgt-undefined", true);
+        let engine = Engine::new(Arc::new(default_resolver(&[])))
+            .with_inline_target(InlineTarget::parse("DKGAAP"));
+        let loaded = engine.load(&[e]);
+        let d = engine.validate_by_target(loaded, &ValidateOptions::default());
+        let e = d
+            .iter()
+            .find(|d| &*d.code == "crossfoot:inlineTargetNotDefined")
+            .expect("error");
+        assert!(e.is_error());
+        assert!(e.message.contains("(default), OTHER"), "{}", e.message);
     }
 
     fn package_codes(sep: &str) -> Vec<String> {
