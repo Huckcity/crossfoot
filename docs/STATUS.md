@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** LIVE at https://crossfoot.dev; v0.3.1 released 11 Dec 2026 (ESEF suite 188/188, local files on Windows). v0.3.0 (1 Dec 2026) brought the breadth: EDGAR, UKSEF, NL, ROS, EDINET, IRD, CIPC, Versioning, Enumerations, taxonomy diff, edge cases at scale.
+**Current milestone:** LIVE at https://crossfoot.dev; v0.3.2 released 16 Dec 2026 (`--inline-target`, mimalloc on the static Linux CLI). v0.3.1 (11 Dec 2026): ESEF suite 188/188, local files on Windows. v0.3.0 (1 Dec 2026) brought the breadth: EDGAR, UKSEF, NL, ROS, EDINET, IRD, CIPC, Versioning, Enumerations, taxonomy diff, edge cases at scale.
 
 ## Resume here
 
@@ -34,7 +34,7 @@
   exports, batch, licence; e2e via tauri-driver; bundles build on Linux/macOS/Windows (`.slipway/desktop.yaml`, unsigned).
 - Hosted API at https://crossfoot.dev/api/ (crossfoot-site): Worker for auth/metering/billing + engine in a Cloudflare
   Container; keys hashed in D1; Stripe meter for overage; sandbox e2e passed; `docs/API-SECURITY.md` in the site repo.
-- crates.io: all 18 crates at 0.3.1.
+- crates.io: all 18 crates at 0.3.2.
 
 ## Breadth vs Arelle (after wave 4)
 
