@@ -31,7 +31,8 @@
 - Fuzzing: `fuzz/` (5 targets); found and fixed 5 crash classes, then clean reruns (engine/xml/package/schema 40 min,
   engine/values 30 min). XML entity-expansion budget added (billion laughs, found by the API security review).
 - Crossfoot Desktop (Tauri 2, crossfoot-pro `app/desktop`): native engine + rule packs, viewer, statements,
-  exports, batch, licence; e2e via tauri-driver; bundles build on Linux/macOS/Windows (`.slipway/desktop.yaml`, unsigned).
+  exports, batch, licence; e2e via tauri-driver; bundles build on Linux/macOS/Windows (`.slipway/desktop.yaml`): macOS dmgs are
+  Developer ID signed, notarised and stapled; Windows msi/setup.exe are Azure Trusted Signing signed (ALGD LTD).
 - Hosted API at https://crossfoot.dev/api/ (crossfoot-site): Worker for auth/metering/billing + engine in a Cloudflare
   Container; keys hashed in D1; Stripe meter for overage; sandbox e2e passed; `docs/API-SECURITY.md` in the site repo.
 - crates.io: all 18 crates at 0.3.2.
@@ -55,10 +56,6 @@ sharing one DTS across filings (proposal in WORKSTREAMS), more ESEF reports (fil
 - Stripe dashboard re-authentication to create the restricted live key `crossfoot-api-worker` (Checkout Sessions
   write, meter events write, Subscriptions/Customers/Prices/Products read) → `secrets set CROSSFOOT_STRIPE_API_KEY`,
   then Secrets Store binding STRIPE_KEY_STORE in `wrangler.live.jsonc`. Until then API overage queues in D1.
-- Code signing: ALGD's signing credentials (MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD,
-  APPLE_TEAM_ID, AZURE_TENANT_ID/CLIENT_ID/CLIENT_SECRET) as Slipway secrets on crossfoot-pro (the classifier
-  refused an automated copy); `.slipway/desktop.yaml` then needs the signing steps the old GitHub workflow had
-  (crossfoot-pro `7261008^:.github/workflows/desktop.yml`). Until then installers are unsigned.
 
 ## Community & Integration Issues (2026-12-02)
 
