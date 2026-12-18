@@ -16,7 +16,9 @@
   key document facts recall 0.858; judge `crossfoot-pro/bench-tagger`.
 - Scoreboard: XBRL 2.1 99.67%, XSTS 99.77%, Dimensions 100%, Inline 100%, Formula 98.83%, Table 100%,
   UTR 100% (Pro), ESEF 100% (Pro); 403 Companies House filings identical to Arelle (facts + verdicts).
-  UK pack = Arelle validate/UK on 142/143 filings.
+  UK pack (v0.3.2, 18 Dec 2026) = Arelle 2.48.1 validate/UK on 573/576 sampled Companies House filings (897/936
+  judged; the rest are CIC zips, #10, and filings with two ApplicableLegislation facts, where Arelle picks one at
+  random), 0 false errors; 11,517 filings of the 5 Dec 2026 day file, 0 crashes.
 - Speed, released CLI against Arelle 2.48.1, one process per filing, taxonomy caches warm (`bench/scripts/cli_speed.sh`,
   `arelle_speed.sh`): 0.32 s vs 9.68 s median on 50 Companies House filings (v0.3.2, 16 Dec 2026; v0.3.1 0.48 s); 0.90 s vs 14.05 s mean on 11
   ESEF reports (v0.3.1, 11 Dec 2026; same findings on all but one Danish report, issue #5).
