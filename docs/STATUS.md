@@ -21,7 +21,8 @@
   random), 0 false errors; 11,517 filings of the 5 Dec 2026 day file, 0 crashes.
 - Speed, released CLI against Arelle 2.48.1, one process per filing, taxonomy caches warm (`bench/scripts/cli_speed.sh`,
   `arelle_speed.sh`): 0.32 s vs 9.68 s median on 50 Companies House filings (v0.3.2, 16 Dec 2026; v0.3.1 0.48 s); 0.90 s vs 14.05 s mean on 11
-  ESEF reports (v0.3.1, 11 Dec 2026; same findings on all but one Danish report, issue #5).
+  ESEF reports (v0.3.1, 11 Dec 2026). Findings match Arelle on all 12 once Arelle loads every target as its ESEF plugin does; the
+  Danish DKGAAP target 404s, and `--inline-target (default)` matches plain `arelleCmdLine --validate` (issue #5).
 - Releases: tag `vX.Y.Z` here and run `cargo publish --workspace` (18 crates); tag `vX.Y.Z` and `desktop-vX.Y.Z`
   in crossfoot-pro, which run the Slipway pipelines `.slipway/build.yaml` (CLI for 5 platforms) and
   `.slipway/desktop.yaml` (installers); `slipway artifact download`, then `gh release create`/`upload` with
