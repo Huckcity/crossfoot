@@ -63,6 +63,26 @@ pub struct Loaded {
     pub entries: Vec<String>,
     /// The report package URI, when one was loaded.
     pub package: Option<String>,
+    /// The separate reports of a plain zip (Companies House files a community interest
+    /// company's accounts and its CIC34 report as two complete Inline XBRL documents in one
+    /// zip). Each is validated on its own, over its own DTS; `instances` and `dts` above hold
+    /// all of them together, for display and extraction. Empty for everything else.
+    pub reports: Vec<Loaded>,
+}
+
+impl Loaded {
+    /// Every finding made while loading, the separate reports' included.
+    pub fn load_diags(&self) -> impl Iterator<Item = &Diagnostic> {
+        self.diags
+            .iter()
+            .chain(self.reports.iter().flat_map(|r| r.diags.iter()))
+    }
+
+    /// The document a report was read from, as the place to pin findings that name none.
+    fn report_location(&self) -> Option<crossfoot_core::Location> {
+        let root = self.instances.first()?.docs.first()?.document_element()?;
+        Some(crossfoot_core::Location::of(root))
+    }
 }
 
 pub struct Engine {
@@ -189,11 +209,7 @@ impl Engine {
     /// Report packages and taxonomy packages (`.zip`, `.xbri`, `.xbr`) are mounted and their
     /// reports loaded.
     pub fn load(&self, entries: &[String]) -> Loaded {
-        let is_pkg = |e: &String| {
-            let l = e.to_ascii_lowercase();
-            l.ends_with(".zip") || l.ends_with(".xbri") || l.ends_with(".xbr")
-        };
-        if entries.iter().any(is_pkg) {
+        if entries.iter().any(|e| is_package(e)) {
             return self.load_packages(entries);
         }
         self.load_plain(entries)
@@ -208,8 +224,7 @@ impl Engine {
         // EDINET submissions: one document set per manifest instance
         let mut manifest_sets: Vec<Vec<String>> = Vec::new();
         for e in entries {
-            let l = e.to_ascii_lowercase();
-            if !(l.ends_with(".zip") || l.ends_with(".xbri") || l.ends_with(".xbr")) {
+            if !is_package(e) {
                 docs.push(e.clone());
                 continue;
             }
@@ -303,7 +318,8 @@ impl Engine {
                 manifest_sets.extend(sets);
             } else {
                 // A plain zip of filing documents (e.g. Companies House CIC accounts plus the
-                // CIC34 report): every Inline XBRL / XBRL document in it, as one set.
+                // CIC34 report): every Inline XBRL / XBRL document in it, each a report of its
+                // own unless they only make sense as one document set.
                 let mut plain: Vec<String> = added
                     .iter()
                     .filter(|u| {
@@ -336,20 +352,65 @@ impl Engine {
         } else if separate.is_empty() {
             sub.load_plain(&docs)
         } else {
-            let singles: Vec<Vec<String>> = separate.iter().map(|d| vec![d.clone()]).collect();
-            sub.load_sets(&singles)
+            let mut sets = sub.plain_zip_sets(&separate);
+            if !docs.is_empty() {
+                sets.push(docs);
+            }
+            if let [one] = sets.as_slice() {
+                sub.load_plain(one)
+            } else {
+                let mut loaded = sub.load_sets(&sets);
+                loaded.reports = sets.iter().map(|s| sub.load_plain(s)).collect();
+                // the reports bring their own load findings (see `validate`)
+                loaded.diags.clear();
+                loaded
+            }
         };
+        let package = entries.iter().find(|e| is_package(e)).cloned();
+        for r in &mut loaded.reports {
+            r.package = package.clone();
+        }
         diags.append(&mut loaded.diags);
         loaded.diags = diags;
         loaded.entries = entries.to_vec();
-        loaded.package = entries
-            .iter()
-            .find(|e| {
-                let l = e.to_ascii_lowercase();
-                l.ends_with(".zip") || l.ends_with(".xbri") || l.ends_with(".xbr")
-            })
-            .cloned();
+        loaded.package = package;
         loaded
+    }
+
+    /// How the documents of a plain zip group into reports. Each is a report of its own, as
+    /// filed at Companies House, unless some Inline XBRL document has no taxonomy reference:
+    /// it can't stand alone, so the inline documents are one report split over several files.
+    /// Ids must be unique in such a set; when they collide the documents stay separate.
+    fn plain_zip_sets(&self, uris: &[String]) -> Vec<Vec<String>> {
+        let singles = || uris.iter().map(|u| vec![u.clone()]).collect();
+        if uris.len() < 2 {
+            return singles();
+        }
+        let (mut set, mut rest) = (Vec::new(), Vec::new());
+        let mut ids = std::collections::HashSet::new();
+        let (mut incomplete, mut collide) = (false, false);
+        for u in uris {
+            let doc = self.parse_entry(u).ok().map(|(d, _)| d);
+            let Some(doc) = doc.filter(|d| crossfoot_inline::is_inline(d)) else {
+                rest.push(vec![u.clone()]);
+                continue;
+            };
+            let mut has_ref = false;
+            for n in doc.elements() {
+                has_ref |= n.ns() == crossfoot_core::ns::LINK && n.local() == "schemaRef";
+                if n.ns() == crossfoot_core::ns::XBRLI && matches!(n.local(), "context" | "unit") {
+                    collide |= !ids.insert(n.att("id").unwrap_or("").to_string());
+                }
+            }
+            incomplete |= !has_ref;
+            set.push(u.clone());
+        }
+        if set.len() < 2 || !incomplete || collide {
+            return singles();
+        }
+        let mut sets = vec![set];
+        sets.append(&mut rest);
+        sets
     }
 
     /// Load several independent reports (each its own document set) over one DTS built from
@@ -405,6 +466,7 @@ impl Engine {
         Loaded {
             entries: docs,
             package: None,
+            reports: Vec::new(),
             kind: InputKind::Inline,
             dts,
             instances,
@@ -429,6 +491,7 @@ impl Engine {
             return Loaded {
                 entries: entries.to_vec(),
                 package: None,
+                reports: Vec::new(),
                 kind: InputKind::Unknown,
                 dts: Dts::empty(),
                 instances: vec![],
@@ -466,6 +529,7 @@ impl Engine {
                     return Loaded {
                         entries: entries.to_vec(),
                         package: None,
+                        reports: Vec::new(),
                         kind: InputKind::Inline,
                         dts: Dts::empty(),
                         instances: vec![],
@@ -499,6 +563,7 @@ impl Engine {
             return Loaded {
                 entries: entries.to_vec(),
                 package: None,
+                reports: Vec::new(),
                 kind: InputKind::Inline,
                 dts,
                 instances,
@@ -560,6 +625,7 @@ impl Engine {
                 Loaded {
                     entries: entries.to_vec(),
                     package: None,
+                    reports: Vec::new(),
                     kind,
                     dts,
                     instances: vec![inst],
@@ -579,6 +645,7 @@ impl Engine {
                 Loaded {
                     entries: entries.to_vec(),
                     package: None,
+                    reports: Vec::new(),
                     kind,
                     dts,
                     instances: vec![],
@@ -605,6 +672,10 @@ impl Engine {
         opts: &ValidateOptions,
     ) -> Vec<Diagnostic> {
         use crossfoot_core::InstanceSource;
+        if !loaded.reports.is_empty() {
+            let reports = std::mem::take(&mut loaded.reports);
+            return validate_reports(loaded.diags, reports, |r| self.validate_by_target(r, opts));
+        }
         let refs_of = |i: &Instance| -> Vec<String> {
             i.schema_refs
                 .iter()
@@ -676,6 +747,7 @@ impl Engine {
                 inline: None,
                 entries: loaded.entries.clone(),
                 package: loaded.package.clone(),
+                reports: Vec::new(),
             };
             out.extend(self.validate(&sub, opts));
         }
@@ -785,6 +857,11 @@ impl Engine {
 
     /// Run the selected validations over a loaded filing. Load diagnostics are included.
     pub fn validate(&self, loaded: &Loaded, opts: &ValidateOptions) -> Vec<Diagnostic> {
+        if !loaded.reports.is_empty() {
+            return validate_reports(loaded.diags.clone(), loaded.reports.iter().collect(), |r| {
+                self.validate(r, opts)
+            });
+        }
         let mut out = loaded.diags.clone();
         let dts = &loaded.dts;
         if opts.xbrl21 {
@@ -893,6 +970,34 @@ impl Engine {
         errors.sort();
         canonical::CanonDump { facts, errors }
     }
+}
+
+fn is_package(uri: &str) -> bool {
+    let l = uri.to_ascii_lowercase();
+    l.ends_with(".zip") || l.ends_with(".xbri") || l.ends_with(".xbr")
+}
+
+/// Validate the separate reports of a zip one by one. A finding without a location is pinned
+/// to its report's document, so every result names its file; a finding in a taxonomy file the
+/// reports share is given once.
+fn validate_reports<R: std::borrow::Borrow<Loaded>>(
+    mut out: Vec<Diagnostic>,
+    reports: Vec<R>,
+    run: impl Fn(R) -> Vec<Diagnostic>,
+) -> Vec<Diagnostic> {
+    let mut seen = std::collections::HashSet::new();
+    for r in reports {
+        let home = r.borrow().report_location();
+        for mut d in run(r) {
+            if d.location.is_none() {
+                d.location = home.clone();
+            }
+            if seen.insert((d.code.clone(), d.location.clone(), d.message.clone())) {
+                out.push(d);
+            }
+        }
+    }
+    out
 }
 
 /// EDINET submission zips: the inline document sets their `manifest_*.xml` files define (one
@@ -1348,5 +1453,128 @@ mod tests {
         )
         .unwrap();
         assert_eq!(hint_errors(&d, "xbrldi-2006.xsd"), 0);
+    }
+
+    /// One rule pack finding per call, naming the entries and facts it was given.
+    struct Probe;
+    impl crossfoot_core::rules::RulePack for Probe {
+        fn names(&self) -> &[&'static str] {
+            &["probe"]
+        }
+        fn run(&self, _: &str, ctx: &crossfoot_core::rules::RuleContext<'_>) -> Vec<Diagnostic> {
+            let facts: usize = ctx.instances.iter().map(|i| i.facts.len()).sum();
+            vec![Diagnostic::error(
+                "probe",
+                format!("{} instance(s), {} fact(s)", ctx.instances.len(), facts),
+            )]
+        }
+    }
+
+    /// A plain zip of inline documents `(name, has references, context id, contextRef)`.
+    fn plain_zip(name: &str, docs: &[(&str, bool, &str, &str)]) -> (Loaded, Vec<String>) {
+        use std::io::Write;
+        let d = tmpdir(name);
+        std::fs::write(
+            d.join("a.xsd"),
+            r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xbrli="http://www.xbrl.org/2003/instance" targetNamespace="http://a" elementFormDefault="qualified">
+<xs:import namespace="http://www.xbrl.org/2003/instance" schemaLocation="http://www.xbrl.org/2003/xbrl-instance-2003-12-31.xsd"/>
+<xs:element name="X" id="a_X" type="xbrli:stringItemType" substitutionGroup="xbrli:item" xbrli:periodType="duration"/>
+</xs:schema>"#,
+        )
+        .unwrap();
+        let xsd = path_or_uri(&d.join("a.xsd").to_string_lossy());
+        let f = d.join("filing.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&f).unwrap());
+        let o = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (file, refs, ctx, ctx_ref) in docs {
+            let refs = if *refs {
+                format!(
+                    r#"<ix:references><link:schemaRef xlink:type="simple" xlink:href="{}"/></ix:references>"#,
+                    xsd
+                )
+            } else {
+                String::new()
+            };
+            z.start_file(*file, o).unwrap();
+            write!(z, r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+ xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:a="http://a">
+<head><title>t</title></head><body><div style="display:none"><ix:header>{refs}
+<ix:resources><xbrli:context id="{ctx}"><xbrli:entity><xbrli:identifier scheme="http://s">1</xbrli:identifier></xbrli:entity>
+<xbrli:period><xbrli:startDate>2024-01-01</xbrli:startDate><xbrli:endDate>2024-12-31</xbrli:endDate></xbrli:period></xbrli:context></ix:resources>
+</ix:header></div><ix:nonNumeric name="a:X" contextRef="{ctx_ref}">x</ix:nonNumeric></body></html>"#)
+            .unwrap();
+        }
+        z.finish().unwrap();
+        let engine =
+            Engine::new(Arc::new(default_resolver(&[]))).with_rule_packs(vec![Arc::new(Probe)]);
+        let opts = ValidateOptions {
+            rules: vec!["probe".into()],
+            ..Default::default()
+        };
+        let entry = [path_or_uri(&f.to_string_lossy())];
+        let show = |ds: Vec<Diagnostic>| -> Vec<String> {
+            ds.iter()
+                .filter(|d| d.is_error())
+                .map(|d| {
+                    let at = d.location.as_ref().map(|l| l.uri.to_string());
+                    let at = at.unwrap_or_default();
+                    let at = at.rsplit('/').next().unwrap_or("").to_string();
+                    format!("{} {} {}", at, d.code, d.message)
+                })
+                .collect()
+        };
+        let loaded = engine.load(&entry);
+        let found = show(engine.validate(&loaded, &opts));
+        assert_eq!(
+            found,
+            show(engine.validate_by_target(engine.load(&entry), &opts))
+        );
+        (loaded, found)
+    }
+
+    #[test]
+    fn a_zip_of_complete_inline_documents_is_validated_report_by_report() {
+        // Companies House CIC filings: accounts and CIC34 report, both declaring the same ids
+        let (loaded, found) = plain_zip(
+            "zip-two-reports",
+            &[
+                ("accounts/accounts.html", true, "c", "c"),
+                ("cic34/cic34.html", true, "c", "nope"),
+            ],
+        );
+        assert_eq!(loaded.reports.len(), 2);
+        assert_eq!(loaded.instances.len(), 2);
+        // each report meets the rules on its own, and every finding names its file
+        assert!(found.contains(&"accounts.html probe 1 instance(s), 1 fact(s)".to_string()));
+        assert!(found.contains(&"cic34.html probe 1 instance(s), 1 fact(s)".to_string()));
+        assert!(found.len() > 2, "{:?}", found);
+        assert!(
+            found
+                .iter()
+                .filter(|f| !f.contains("probe"))
+                .all(|f| f.starts_with("cic34.html ")),
+            "{:?}",
+            found
+        );
+    }
+
+    #[test]
+    fn a_zip_holding_one_report_split_over_files_is_one_document_set() {
+        // the second file has no taxonomy reference and uses the first one's context
+        let (loaded, found) = plain_zip(
+            "zip-one-set",
+            &[("a.html", true, "c", "c"), ("b.html", false, "d", "c")],
+        );
+        assert!(loaded.reports.is_empty());
+        assert_eq!(found, [" probe 1 instance(s), 2 fact(s)"]);
+    }
+
+    #[test]
+    fn a_zip_with_one_document_loads_like_the_document() {
+        let (loaded, found) = plain_zip("zip-one-doc", &[("a.html", true, "c", "c")]);
+        assert!(loaded.reports.is_empty());
+        assert_eq!(found, [" probe 1 instance(s), 1 fact(s)"]);
     }
 }
