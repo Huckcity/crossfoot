@@ -417,7 +417,7 @@ fn check_var_sets(s: &mut S<'_>) {
                     let mut fr = BTreeSet::new();
                     crate::deps::var_refs_text(tn, fb, &mut fr);
                     for r in fr {
-                        if names.get(&r).map(&is_variable).unwrap_or(false) {
+                        if names.get(&r).map(is_variable).unwrap_or(false) {
                             s.err(
                                 "xbrlve:fallbackValueVariableReferenceNotAllowed",
                                 format!(
@@ -518,7 +518,7 @@ fn check_var_sets(s: &mut S<'_>) {
                 let mut r = BTreeSet::new();
                 crate::deps::var_refs_text(vsn, t, &mut r);
                 for x in r {
-                    if names.get(&x).map(&is_variable).unwrap_or(false) {
+                    if names.get(&x).map(is_variable).unwrap_or(false) {
                         s.err(
                             "xbrleae:variableReferenceNotAllowed",
                             format!(
@@ -538,7 +538,7 @@ fn check_var_sets(s: &mut S<'_>) {
                 refs.extend(deps::var_refs(s.node(f)));
             }
             for r in refs {
-                if names.get(&r).map(&is_variable).unwrap_or(false) {
+                if names.get(&r).map(is_variable).unwrap_or(false) {
                     s.err(
                         "xbrlve:factVariableReferenceNotAllowed",
                         format!(

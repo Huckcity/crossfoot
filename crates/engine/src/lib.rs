@@ -695,7 +695,7 @@ impl Engine {
                     loaded.instances.iter().find(|i| !refs_of(i).is_empty())
                 }
             })
-            .map(&refs_of)
+            .map(refs_of)
             .unwrap_or_default();
         let (mut own, mut rest) = (Vec::new(), Vec::new());
         for inst in std::mem::take(&mut loaded.instances) {
