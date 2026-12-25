@@ -30,6 +30,7 @@ struct Cli {
 enum Cmd {
     /// Validate an instance, an inline document set or a taxonomy.
     Validate {
+        #[arg(required = true)]
         files: Vec<String>,
         /// Output JSON diagnostics.
         #[arg(long)]
@@ -53,6 +54,7 @@ enum Cmd {
     },
     /// Print the canonical fact dump (JSON) used by the conformance judges.
     Dump {
+        #[arg(required = true)]
         files: Vec<String>,
         /// Inline XBRL target to dump: '(default)' or a target name (default: every target
         /// covered by the loaded taxonomy).
@@ -60,9 +62,13 @@ enum Cmd {
         inline_target: Option<String>,
     },
     /// List facts as a table.
-    Facts { files: Vec<String> },
+    Facts {
+        #[arg(required = true)]
+        files: Vec<String>,
+    },
     /// Lay out Table Linkbase tables (layout model XML) for a taxonomy or an instance (Pro).
     Table {
+        #[arg(required = true)]
         files: Vec<String>,
         /// Only the table whose id or link role ends with this.
         #[arg(long)]
