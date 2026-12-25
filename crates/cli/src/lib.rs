@@ -193,7 +193,7 @@ fn with_target(engine: Engine, target: Option<&str>) -> Engine {
 
 fn load_taxonomy(engine: &Engine, entry: &str) -> anyhow::Result<crossfoot::Loaded> {
     let loaded = engine.load(&[path_or_uri(entry)]);
-    for d in loaded.diags.iter().filter(|d| d.is_error()).take(5) {
+    for d in loaded.load_diags().filter(|d| d.is_error()).take(5) {
         eprintln!("{}", d);
     }
     if loaded.dts.concepts.is_empty() {
@@ -693,6 +693,7 @@ pub fn main_with(
             };
             let facts: usize = loaded.instances.iter().map(|i| i.facts.len()).sum();
             let (dts_docs, concepts) = (loaded.dts.documents.len(), loaded.dts.concepts.len());
+            let reports = loaded.reports.len();
             let diags = engine.validate_by_target(loaded, &opts);
             if json {
                 println!("{}", serde_json::to_string_pretty(&diags)?);
@@ -701,6 +702,9 @@ pub fn main_with(
                     println!("{}", d);
                 }
                 let errors = diags.iter().filter(|d| d.is_error()).count();
+                if reports > 1 {
+                    eprintln!("{} separate reports, each validated on its own", reports);
+                }
                 eprintln!(
                     "{} facts, {} DTS documents, {} concepts — {} error(s), {} other message(s)",
                     facts,
@@ -732,7 +736,7 @@ pub fn main_with(
             let loaded = engine.load(&entries);
             let (layouts, diags) =
                 crossfoot_table::render(&loaded.dts, loaded.instances.first(), table.as_deref());
-            for d in loaded.diags.iter().chain(diags.iter()) {
+            for d in loaded.load_diags().chain(diags.iter()) {
                 eprintln!("{}", d);
             }
             let xml = crossfoot_table::to_layout_xml(&layouts);
