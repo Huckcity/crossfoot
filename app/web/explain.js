@@ -25,6 +25,7 @@ const EXACT = {
   'xbrldie:RepeatedDimensionInInstanceError': 'A context names the same dimension twice.',
   'xbrldie:TypedMemberNotTypedDimensionError': 'A typed member is given for a dimension that is not typed.',
   'xbrldie:IllegalTypedDimensionContentError': 'The value of a typed dimension does not match its declared type.',
+  'ix.CssParsingError': 'A style attribute or style element holds text that is not valid CSS, often a stray word between two semicolons. The figures are not affected, but the page may not look as intended.',
   'ix11.10.1.2:UnknownContext': 'An Inline XBRL fact refers to a context id that is not defined in the ix:resources section.',
   'ix11.10.1.2:UnknownUnit': 'An Inline XBRL fact refers to a unit id that is not defined in the ix:resources section.',
   'ix11.10.1.2:FormatUndefined': 'A fact uses a number or date format (ixt transform) that the transformation registry does not define.',
